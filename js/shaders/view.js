@@ -128,7 +128,7 @@ uniform vec3 uRo,uR,uU,uF; uniform vec2 uJit; uniform float uTan,uAspect,uResY,u
 uniform vec2 uDomMin,uDomSize,uFarMin,uFarSize,uCellN; uniform float uDx,uEdge,uMaxH,uNearH,uTide,uSimT,uTime,uChop,uSwH;
 uniform sampler2D tTerr,tTerrF,tLit,tLitF,tRM0,tRM1,tFx,tAdv,tFFT,tCaus,tEnv,tNoise,tLace,tCrown,tRock,tExtra; uniform int uLabel;
 uniform vec3 uSun,uSunE,uSigA,uSigS,uSed,uSandA,uSandB,uSandPatch; uniform int uType;
-uniform vec4 uSwK[8]; uniform float uSwA[8]; uniform int uFlora; uniform vec3 uRockTone; uniform float uMixed,uRockAng,uGranite,uFish,uSnow,uFarLod,uSlopeK,uFarStep; uniform vec4 uShrubM;
+uniform vec4 uSwK[8]; uniform float uSwA[8]; uniform int uFlora; uniform vec3 uRockTone; uniform float uMixed,uRockAng,uGranite,uBasalt,uMarsh,uAland,uFish,uSnow,uFarLod,uSlopeK,uFarStep; uniform vec4 uShrubM;
 uniform float uWA,uWB,uFogB,uCloudShade,uCloudT,uDA,uDB,uCardD,uCardS,uStars,uGreenD;
 uniform vec3 uMoonSun; uniform float uMoonLit;
 /* tExtra: the sky with its clouds, drawn for this very picture by the cloud pass (FS_CLOUDS in
@@ -1330,6 +1330,31 @@ void beachDebris(vec3 P,vec3 rd,float fp,bool tropic,inout vec3 alb,inout vec2 s
 }
 vec3 groundAlb(vec2 p,float y,vec4 m,float fp,out float rough){
   float n1=nz(p,67.,fp,0),n2=nz(p,8.7,fp,1),n3=nz(p,1.9,fp,3),n4=nz(p,.47,fp,3),n5=nz(p,23.,fp,1);
+  if(uAland>.5 && y>.3){
+    // Exposed substrate and rooting cover are separate channels: soil stays visible around trunks.
+    // Thin soil is mostly hidden under crowberry, heather, moss and pale reindeer lichen: dark bare humus
+    // only in small breaks (16 December: brown beds read as planters).
+    vec3 humus=mix(vec3(.105,.082,.055),vec3(.24,.19,.12),.55*n2+.45*n3);
+    vec3 heath=mix(vec3(.075,.092,.040),vec3(.20,.185,.090),n2);
+    heath=mix(heath,vec3(.36,.36,.30),smoothstep(.6,.78,.6*n4+.4*n1)*.55);
+    humus=mix(humus,vec3(.31,.264,.217),smoothstep(.63,.77,.58*n4+.42*n3)*.7);
+    float turf=smoothstep(.22,.55,.58*n2+.42*n3)*(.62+.38*m.b);
+    rough=.83;
+    // Beyond the range of drawn trees the woods are the ground's colour: dark pine crowns, a little
+    // lighter where birch stands among them (16 December: wooded far islands read as pale heath).
+    vec3 crowns=mix(vec3(.038,.052,.026),vec3(.075,.09,.04),smoothstep(.35,.7,.6*n1+.4*n5));
+    vec3 ground=mix(mix(humus,heath,turf),crowns,smoothstep(.15,.6,m.b)*smoothstep(.2,.9,fp));
+    return mix(ground,vec3(.23,.17,.15),m.g);
+  }
+  if(uMarsh>.5){
+    vec3 mud=mix(uSandA,uSandB,.56*n1+.44*n2);
+    vec3 grass=mix(vec3(.092,.134,.041),vec3(.253,.242,.103),clamp(.55*n1+.45*n3,0.,1.));
+    float blades=nz(vec2(p.x*1.9,p.y*.62),1.1,fp,2);
+    rough=.86;
+    float tussock=smoothstep(.32,.71,n2*.55+n5*.45);
+    grass=mix(grass,vec3(.29,.265,.122),tussock*.43);
+    return mix(mud*(.86+.23*n3),grass*(.73+.52*blades),m.b);
+  }
   float rock=m.g,veg=m.b,pa=m.a;
   vec3 c;
   vec3 sand=mix(uSandA,uSandB,clamp(n1*1.6-.3+(n5-.5)*.9,0.,1.));
@@ -1534,6 +1559,42 @@ void rockSurface(vec3 P,vec3 Ng,float fp,float k,inout vec3 alb,inout vec3 Nd){
   float fineK=1.-smoothstep(.02,.06,fp);
   vec2 rC=vec2(.5);
   if(fineK>0.) rC=mix(rC,triRock(P,w,2.3,fp,g,.75*fineK),fineK);
+  if(uAland>.5){
+    // The ice-smoothed backs have broad warm feldspar surfaces and broken pale lichen.
+    // Small pits roughen the fracture faces. The major joints are cut into the geometry.
+    float up=smoothstep(.53,.91,Ng.y);
+    // Weathered rapakivi is a dull rose-grey, mottled darker by crustose lichen over metres (16 December:
+    // the paler cream stone made bare skerries read as loaves of bread).
+    vec3 stone=mix(vec3(.168,.126,.112),vec3(.33,.238,.205),smoothstep(.23,.79,big.r*.57+mid.b*.43));
+    stone*=uRockTone*(.72+.48*rB.y+.12*rC.y);
+    stone*=.62+.38*smoothstep(.3,.62,.6*big.b+.4*mid.g);
+    float crust=smoothstep(.28,.65,.46*big.g+.31*mid.r+.23*rB.y)*smoothstep(.65,3.8,P.y);
+    float fleck=nz(P.xz+P.y*.23,1.15,fp,2);
+    float colonies=smoothstep(.44,.62,.43*mid.g+.33*nz(P.xz,4.7,fp,1)+.24*fleck);
+    vec3 lichen=mix(vec3(.085,.09,.078),vec3(.22,.22,.20),smoothstep(.32,.68,fleck*.48+rB.y*.52));
+    stone=mix(stone,lichen,crust*colonies*(.38+.57*up));
+    // Dark grains and pale feldspar remain visible on the uncolonised stone in a low pass.
+    stone*=.85+.30*smoothstep(.32,.68,rB.y*.52+fleck*.48);
+    // Discontinuous dark seams and one pale lip, aligned through a block rather than tiled over its face.
+    float strength,side,block;
+    float seam=jointD(P.xz+vec2(.22,.08)*P.y,vec2(.87,-.493),13.5,.17,4.,strength,side,block);
+    float aa=max(.025,fp);
+    float trace=strength*(1.-smoothstep(.065,.19+aa,seam))*min(1.,.32/aa);
+    stone*=1.-.61*trace;
+    stone+=vec3(.055,.048,.040)*strength*smoothstep(.05,.20,seam)*(1.-smoothstep(.23,.73+aa,seam))*max(side,0.);
+    g+=vec3(.87,0.,-.493)*side*trace*.46;
+    // The zones of a Baltic shore from the water up: a black band of Verrucaria where the waves wet the
+    // rock, then a ragged orange belt of Xanthoria a metre or two above it, then grey crusts.
+    float above=P.y-uTide;
+    float spray=(1.-smoothstep(.05,1.25+.45*big.g,above))*gSeaNear;
+    float orange=smoothstep(1.,1.5,above)*(1.-smoothstep(1.9+.8*big.r,2.8+.9*big.r,above))*gSeaNear
+                *smoothstep(.5,.68,.55*mid.b+.45*fleck)*(.45+.55*up);
+    stone=mix(stone,vec3(.36,.2,.07)*(.75+.4*mid.g),orange*.3);
+    stone=mix(stone,vec3(.040,.040,.033)*(.7+.65*mid.r),spray*.86);
+    alb=mix(alb,stone,k);
+    Nd=normalize(mix(Nd,normalize(Ng-g*mix(.49,.18,up)),k));
+    return;
+  }
   /* Beds of rock follow height, tilted a little and wandering with position. */
   float wob=big.r*5.+mid.g*1.4;
   float dip=dot(P.xz,vec2(.04,.022));
@@ -1586,6 +1647,10 @@ void rockSurface(vec3 P,vec3 Ng,float fp,float k,inout vec3 alb,inout vec3 Nd){
     gr=mix(gr,vec3(.06,.065,.055),l2*upG*.45);
     r=mix(r,gr,uGranite);
   }
+  if(uBasalt>.5){
+    vec3 basalt=mix(vec3(.039,.043,.047),vec3(.114,.100,.089),clamp(.48+big.r*.32+mid.g*.27,0.,1.));
+    r=basalt*(.68+.55*rA.y+.18*rB.y);
+  }
   /* Weathering tone, and a few wandering cracks from the stone texture. */
   r*=.75+.27*rA.y+.24*rB.y;
   r*=.82+.36*rC.y;
@@ -1603,10 +1668,10 @@ void rockSurface(vec3 P,vec3 Ng,float fp,float k,inout vec3 alb,inout vec3 Nd){
      softer layer beneath has worn away, and faces down into shadow. So the beds read by light and shade, as
      ledges, rather than as stripes of colour. */
   {
-    float bK=steepF*(1.-uGranite)*(1.-smoothstep(.12,.45,fp))*mix(.35,1.,bedT);
+    float bK=steepF*(1.-max(uGranite,uBasalt))*(1.-smoothstep(.12,.45,fp))*mix(.35,1.,bedT);
     g+=vec3(0.,1.,0.)*bK*(.85*(1.-smoothstep(0.,.16,bF))-.5*smoothstep(.76,1.,bF));
   }
-  r*=1.-steepF*(.26*bedL-.12*(bedT-.5))*(1.-smoothstep(.15,.6,fp))*(1.-uGranite);
+  r*=1.-steepF*(.26*bedL-.12*(bedT-.5))*(1.-smoothstep(.15,.6,fp))*(1.-max(uGranite,uBasalt));
   /* Joints. Rock breaks along a few sets of near-parallel planes: here one set along the beds of the
      coast and one across them. Where a set meets a face it shows as a line, so faces break into
      blocks, not the random polygons of a crack net, which read as crumpled paper. Cross joints are
@@ -1615,13 +1680,15 @@ void rockSurface(vec3 P,vec3 Ng,float fp,float k,inout vec3 alb,inout vec3 Nd){
   if(jFade>0.){
     vec2 jA=vec2(cos(uRockAng),sin(uRockAng)),jB=vec2(-jA.y,jA.x);
     vec3 nA=vec3(jA.x,0.,jA.y),nB=vec3(jB.x,0.,jB.y);
-    float bedI=floor(bedY);
+    float bedI=uBasalt>.5?0.:floor(bedY);
     float sA,sB,iA,iB,stA,stB;
     float dA=jointD(P.xz,jA,6.5,0.,1.,stA,sA,iA);
-    float dB=jointD(P.xz,jB,3.4,hh(vec2(bedI,3.1)).x,2.,stB,sB,iB);
+    // Cross joints often die out inside a bed. Their trace can lean up a cliff face.
+    float jointWear=smoothstep(.30,.68,big.g*.6+mid.r*.4);
+    float dB=jointD(P.xz+jB*(P.y*.17*(1.-uGranite)),jB,3.4,hh(vec2(bedI,3.1)).x,2.,stB,sB,iB);
     float stA0=stA,stB0=stB;
     stA*=(1.-smoothstep(.7,.95,abs(dot(Ng,nA))))*(1.-.6*uGranite);
-    stB*=(1.-smoothstep(.7,.95,abs(dot(Ng,nB))))*(1.-.75*uGranite);
+    stB*=(1.-smoothstep(.7,.95,abs(dot(Ng,nB))))*(1.-.75*uGranite)*mix(.2+.8*jointWear,1.,uGranite);
     float aa=max(fp,.004);
     float wA=.035+.06*stA,wB=.025+.04*stB;
     float cA=stA*(1.-smoothstep(wA,wA+aa,dA))*min(1.,wA*2.5/aa);
@@ -1629,7 +1696,7 @@ void rockSurface(vec3 P,vec3 Ng,float fp,float k,inout vec3 alb,inout vec3 Nd){
     r*=1.-.62*max(cA,cB*.85)*jFade;
     /* Each block between joints and beds weathers to its own tone. */
     vec2 bt=hh(vec2(iA*1.73+bedI*.61,iB*2.31+bedI*7.7));
-    r*=mix(1.,mix(.86+.30*bt.x,.76+.44*bt.x,uGranite),jFade);
+    r*=mix(1.,mix(.94+.13*bt.x,.76+.44*bt.x,uGranite),jFade);
     /* Granite seen from above (the Alpine lake's shore, 2 stars: "a flat pale sheet like concrete"): its
        main cracks are not hairlines but bands a hand to an arm wide holding soil, moss and grass, and they
        cut the bare rock into sheets. */
@@ -1670,7 +1737,7 @@ void rockSurface(vec3 P,vec3 Ng,float fp,float k,inout vec3 alb,inout vec3 Nd){
     if(fK>0.){
       vec3 Nh=normalize(vec3(Ng.x,0.,Ng.z)+1e-4), Tf=vec3(-Nh.z,0.,Nh.x);
       vec2 fb=hh(vec2(iA*3.17+bedI*1.91,iB*1.37-bedI*5.3))*2.-1.;
-      g+=mix(vec3(fb.x,0.,fb.y)*.2,Tf*fb.x*.42+vec3(0.,fb.y*.26,0.),steepF)*fK;
+      g+=mix(vec3(fb.x,0.,fb.y)*.2,Tf*fb.x*.26+vec3(0.,fb.y*.17,0.),steepF)*fK;
     }
   }
   /* Lichen on upward faces above the spray; black and green growth at the water */
@@ -2065,7 +2132,7 @@ Surf surfAt(vec3 rd,float t,float pa){
     /* Beyond the solved region, keep a plausible surf line along the far shore. */
     float sN=textureLod(tNoise,P.xz/310.,0.).r;
     float wv=sin(dp*2.3+uSimT*.62+sN*14.)*.5+.5;
-    float zone=smoothstep(uSwH*2.6+.5,uSwH*.5,dp)*step(.01,dp);
+    float zone=(1.-uMarsh)*smoothstep(uSwH*2.6+.5,uSwH*.5,dp)*step(.01,dp);
     float ff=zone*(.20+.62*wv*wv*wv)*smoothstep(.28,.60,textureLod(tNoise,P.xz/61.+uSimT*.004,0.).g);
     ff=mix(ff,fx.r,wf); fx.r=ff; fx.g=mix(zone*.35*wv,fx.g,wf);
     float wetF=1.-smoothstep(.1,1.1,T-eta);
@@ -2075,7 +2142,7 @@ Surf surfAt(vec3 rd,float t,float pa){
   } else if(wf<1.){
     float dp2=dp; float sN=textureLod(tNoise,P.xz/310.,0.).r;
     float wv=sin(dp2*2.3+uSimT*.62+sN*14.)*.5+.5;
-    float zone=smoothstep(uSwH*2.6+.5,uSwH*.5,dp2)*step(.01,dp2);
+    float zone=(1.-uMarsh)*smoothstep(uSwH*2.6+.5,uSwH*.5,dp2)*step(.01,dp2);
     float ff=zone*(.20+.62*wv*wv*wv)*smoothstep(.28,.60,textureLod(tNoise,P.xz/61.+uSimT*.004,0.).g);
     fx.r=mix(ff,fx.r,wf); fx.g=mix(zone*.35*wv,fx.g,wf);
   }
@@ -2097,7 +2164,8 @@ Surf surfAt(vec3 rd,float t,float pa){
 vec3 groundBase(vec3 P,float fp,float w,out vec4 m){
   m=terrS(P.xz);
   vec3 N=terrN(P.xz,mix(26.,max(m.g>.3?uDx*.75:.3,min(fp*1.5,14.)),w));
-  if(uType==2){ float bare=smoothstep(.62,.84,N.y); m.g=max(m.g,(1.-bare)*step(4.,P.y)*(1.-m.a*uMixed)); m.b*=bare; }
+  /* Soil holds on steeper ground among the Åland islands, where the bake has already chosen it (16 December). */
+  if(uType==2){ float bare=uAland>.5?smoothstep(.4,.62,N.y):smoothstep(.62,.84,N.y); m.g=max(m.g,(1.-bare)*step(4.,P.y)*(1.-m.a*uMixed)); m.b*=bare; }
   gSlope=clamp(length(N.xz)/max(N.y,.05),.004,.5);
   return N;
 }
@@ -2188,7 +2256,7 @@ void main(){
   float sandness=(1.-m.g)*(1.-m.b);
   /* The ground at the plants' feet: litter, sand mounds, the seat of the stems (litterField). */
   vec2 litSl=vec2(0.);
-  if(m.b>.01&&m.g<.5){ float gc=groundCover(P.xz,fp,m.b,alb,litSl); sandness*=1.-.8*gc; }
+  if(uMarsh<.5&&m.b>.01&&m.g<.5){ float gc=groundCover(P.xz,fp,m.b,alb,litSl); sandness*=1.-.8*gc; }
   if(m.b>.004&&m.g<.6&&uCardD>0.){
     vec4 lf; vec3 md; float pf;
     litterField(P.xz,m,fp,lf,md,pf);
@@ -2213,7 +2281,7 @@ void main(){
   vec4 m; vec3 N=groundBase(P,fp,s.w,m);
   /* Driftwood, fronds and coconuts at the back of the beach (beachDebris). */
   vec2 debSl=vec2(0.); float debCov=0.,debSh=0.,debK=0.,debT=0.; vec3 debN=vec3(0,1,0);
-  if(sandness>.3&&m.g<.2) beachDebris(P,rd,fp,uType==0||uFlora==0,alb,debSl,debCov,debSh,debN,debK,debT);
+  if(uMarsh<.5&&sandness>.3&&m.g<.2) beachDebris(P,rd,fp,uType==0||uFlora==0,alb,debSl,debCov,debSh,debN,debK,debT);
   /* A log stands in front of the ground point: what is drawn later is hidden behind it. */
   gl_FragDepth=viewDepth(debK>.5?t-debT:t,rd);
   /* Wind ripples only on dry sand: the swash and the wet belt are smoothed by the water. */
@@ -2334,7 +2402,7 @@ void main(){
     Nd=normalize(mix(Nd,N+vec3(0.,.6,0.),fCov*.85)); m.b*=1.-fCov; sandness*=1.-fCov;
   }
   float cSh=1.,cAO=1.,cTr=0.;
-  if(m.b>.01) canopy(P.xz,rd,fp,m.b,alb,Nd,cSh,cAO,cTr);
+  if(uMarsh<.5&&m.b>.01) canopy(P.xz,rd,fp,m.b,alb,Nd,cSh,cAO,cTr);
   /* Towels, trodden sand and footprints, and the shadows of people and umbrellas (js/people.js). */
   if(uPeopleN>0.){ float pSh=1.; peopleGround(P,fp,sandness,uSun,alb,pSh); cSh*=pSh; }
   float wetBelt=(1.-smoothstep(.12,.72+.5*nz(P.xz,29.,fp,0),T-uTide))*sandness;
@@ -2342,7 +2410,7 @@ void main(){
      shiny (the author, 23 November: "it gets darker when it's wet!"). It darkened by only a quarter, less than
      wet sand, and only where the water had just been. */
   float wetRock=(1.-smoothstep(.15,.4+1.3*uSwH*(.6+.8*nz(P.xz,9.,fp,1)),y-uTide))*m.g*(1.-sandness);
-  if(wetRock>0.) wetRock*=seaNear(P.xz,w);
+  if(wetRock>0.) wetRock*=seaNear(P.xz,w)*(.68+.32*max(fx.b,nz(P.xz,11.,fp,2)));
   /* Rock pools: water left standing in the hollows of a flat shelf of rock that the waves wash over, from
      the waterline to about as high as they run. Dark, with the rock showing through, and a mirror for the
      sky. Without them a wave-cut shelf (Broken coast, the audit's item 4) read as a smooth lump. */
@@ -2366,7 +2434,7 @@ void main(){
   float wrack=smoothstep(.03,.2,fx.b)*(1.-smoothstep(.2,.55,fx.b))*smoothstep(.38,.7,nz(P.xz,17.,fp,0))*sandness*(1.-smoothstep(.02,.06,fp));
   al=mix(al,al*.8,wrack);
   float ndl=max(dot(Nd,uSun),0.);
-  float canopyLit=m.b*max(smoothstep(.6,2.4,fp),uCardD>0.?smoothstep(uCardD*.55,uCardD*.8,t):0.);
+  float canopyLit=(1.-uMarsh)*m.b*max(smoothstep(.6,2.4,fp),uCardD>0.?smoothstep(uCardD*.55,uCardD*.8,t):0.);
   vec3 canopyGlow=vec3(0.);
   if(canopyLit>0.){
     /* Distant canopy keeps the brightness and mottled texture of the nearer standing trees. */
@@ -2380,7 +2448,9 @@ void main(){
   }
   /* On rock, the shade in hollows (lit.y) also takes some of the sun: the sun's baked shadows miss the
      ledges and gullies of a few metres, and deep in one the sun mostly doesn't reach (TECHLOG 79). */
-  vec3 E=uSunE*ndl*lit.x*cs*cSh*mix(1.,lit.y,.5*m.g)+skyIrr(Nd)*lit.y*cAO;
+  float recess=m.g*(1.-smoothstep(.28,.85,N.y))*(1.-smoothstep(.55,.95,lit.y));
+  vec3 E=uSunE*ndl*lit.x*cs*cSh*mix(1.,lit.y,.5*m.g)*(1.-.22*recess)
+        +skyIrr(Nd)*lit.y*cAO*(1.-.15*recess);
   /* Light thrown back by the sunny ground and sea in front: a face turned from the sky takes some of
      their light and warmth, so the shaded side of a cliff over a beach is not lit by the sky alone
      (the audit, TECHLOG 78 and 79). The sky light (skyIrr) leaves out the ground below. */
@@ -2394,7 +2464,8 @@ void main(){
   float nvg=max(dot(Ng,-rd),.02);
   float Fg=.025+.975*pow(1.-nvg,5.);
   vec3 Rg=reflect(rd,Ng); Rg.y=abs(Rg.y)+.01;
-  float gloss=max(wetS*(sandness*.9+.5*m.g)*smoothstep(.72,1.,wet),pool*1.4);
+  float shelfSheen=wetRock*(.25+.55*fx.b)*smoothstep(.53,.94,N.y);
+  float gloss=max(wetS*(sandness*.9+.5*m.g)*smoothstep(.72,1.,wet)+.32*shelfSheen,pool*1.4);
   Lg+=env(normalize(Rg),3.2)*Fg*gloss*lit.y*(1.4);
   vec3 Hg=normalize(uSun-rd);
   float nh=max(dot(Ng,Hg),0.);

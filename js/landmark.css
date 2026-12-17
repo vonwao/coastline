@@ -1,0 +1,11 @@
+.landmark-tip,.landmark-back{position:fixed;z-index:4;left:50%;top:max(18px,env(safe-area-inset-top));transform:translateX(-50%);border-radius:18px;padding:7px 14px;background:#101d20de;color:#f0f5ef;font:14px/1.35 "Segoe UI",sans-serif;white-space:nowrap}
+.landmark-tip{pointer-events:none;opacity:0;transition:opacity .24s}
+.landmark-tip.visible{opacity:1}
+.landmark-back{border:1px solid #c7d6cf8a;cursor:pointer}
+.landmark-back[hidden]{display:none}
+.landmark-back:disabled{cursor:default;color:#e3ede7}
+.landmark-back:focus-visible,canvas[data-landmark]:focus-visible{outline:2px solid #dbedcc;outline-offset:-3px}
+.landmark-mark{position:fixed;z-index:3;width:25px;height:25px;transform:translate(-50%,-50%);border:1.5px solid #fff;border-radius:50%;box-shadow:0 0 0 2px #15252577;pointer-events:none;opacity:0;transition:opacity .18s}
+.landmark-mark.visible{opacity:.95}
+@media(max-width:640px){.landmark-tip,.landmark-back{top:52px;font-size:13px}}
+@media(prefers-reduced-motion:reduce){.landmark-tip,.landmark-mark{transition:none}}

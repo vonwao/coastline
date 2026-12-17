@@ -24,7 +24,7 @@ function beachSaved(){ try{ return JSON.parse(localStorage.getItem(BEACH_STORE)|
      the plants of the beach's region: vegOf in js/vegetation.js.) */
   /* Nor when the address asks for a light of its own (the menu's times of day, ?light=) or the clock: the
      saved beach used to win over those, so "Sunrise" showed the beach's real light (found 22 November). */
-  if(b&&!LIVE.on&&!LIVE.clock&&!Q.has('test')&&!Q.has('live')&&!Q.has('studio')&&!Q.has('recipe')&&!Q.has('preset')&&!Q.has('reel')&&!Q.has('light')&&!Q.has('clock')&&!Q.has('hour')){ Object.assign(LIVE,{on:true,lat:b.lat,lon:b.lon,facing:b.facing??null}); LIVE.name=b.name; }
+  if(b&&!PELICAN_MODE&&!LIVE.on&&!LIVE.clock&&!Q.has('test')&&!Q.has('live')&&!Q.has('studio')&&!Q.has('recipe')&&!Q.has('preset')&&!Q.has('reel')&&!Q.has('light')&&!Q.has('clock')&&!Q.has('hour')&&!Q.has('flight')&&!Q.has('slideshow')){ Object.assign(LIVE,{on:true,lat:b.lat,lon:b.lon,facing:b.facing??null}); LIVE.name=b.name; }
 })();
 
 const BP=document.createElement('div');

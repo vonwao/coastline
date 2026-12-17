@@ -175,8 +175,13 @@ void main(){
     float shore=step(e+.15,F(c+ivec2(round(dW*2.))).w);
     impact=max(impact,smoothstep(.6,2.5,max(-h*div,dot(vel,dW)*smoothstep(.04,.3,h)))*smoothstep(.3,.9,st)*shore);
   }
-  float impB=smoothstep(.40,.66,fineN+(patchN-.5)*.5);
-  float gen=(brk*3.0+swash*1.9+impact*1.25*impB*(1.-smoothstep(uBreakD*1.5,uBreakD*4.,h)*.55))*(.55+.9*patchN)*uFoamGen;
+  /* A peeling section moves along a crest as its depth and compression change.
+     The strong part of the bore still makes white water across a shallow shelf. */
+  float load=slope-.24*div+.10*(patchN-.5);
+  float peel=smoothstep(.13,.38,load);
+  brk*=mix(.28,1.12,peel);
+  float impB=smoothstep(.34,.65,fineN+(patchN-.5)*.5);
+  float gen=(brk*3.0+swash*1.9+impact*1.62*impB*(1.-smoothstep(uBreakD*1.5,uBreakD*4.,h)*.55))*(.55+.9*patchN)*uFoamGen;
   /* Where a waterfall lands (fallMeasure in js/world.js) the sea is churned white, and the foam drifts off
      with the water like any other. */
   float fallK=0.;
@@ -184,6 +189,9 @@ void main(){
   float foam=f.r;
   foam*=exp(-clamp(div,-1.2,1.2)*uDt*.75);
   float dec=uDecay*(.6+1.2*fineN+.9*smoothstep(.55,.25,patchN));
+  float shear=length(vec2(E.z-W.z,N.y-S.y))/(2.*uDx);
+  // Residual foam stretches and opens in the return flow off each ledge.
+  dec+=.22*smoothstep(.08,.65,shear)+.19*smoothstep(.03,.42,div);
   dec+=smoothstep(uBreakD,uBreakD*2.2,h)*.34;
   dec+=h<.004?1.2:0.;
   dec+=(1.-smoothstep(.0,.05,h))*.45;

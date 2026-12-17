@@ -231,11 +231,13 @@ void main(){
   float n3=texture(tLace,vec2(vS*.29+.5,vA*.29-uTime*.2)).b;
   /* The lip is clear water at its root and turns white as air gets into it on the way down. */
   float wLip=smoothstep(.30,.92,vV+(n2-.5)*.4)*.9+n3*.25*smoothstep(.15,.5,vV);
-  float white=clamp(mix(wLip,1.,max(vStage,1.-vK)),0.,1.);
+  float crestPatch=texture(tNoise,vP.xz/43.+vec2(0.,uTime*.002)).r;
+  float air=smoothstep(.23,.75,.53*crestPatch+.29*n1+.18*n3+.14*vStage);
+  float white=clamp(mix(wLip,.56+.44*air,max(vStage,1.-vK)),0.,1.);
   /* Opacity: lower down the face the white water breaks into clumps with water between; the falling edge
      is ragged, in fingers; the ribbon fades out where the crest ends, and grows out of the water behind
      the crest. */
-  float a=.97;
+  float a=.97*mix(.66,1.,air);
   float clumps=smoothstep(.34,.58,n1*.6+n3*.3+(1.-vV)*.3);
   a*=mix(1.,clumps,smoothstep(.5,.95,vV)*(1.-vK));
   a*=1.-smoothstep(.80,1.,vV+(n2-.5)*.34+(n3-.5)*.16);

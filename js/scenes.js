@@ -47,9 +47,11 @@ const WATER={
   lake:{sigA:[.44,.075,.10],sigS:[.0045,.0085,.0085],sed:[.06,.07,.07],sedGen:.2,chop:.32,decay:.5,foamGen:.25,tau:30,
         sandA:[.40,.385,.36],sandB:[.54,.52,.48],sandPatch:[.15,.15,.15]},
 };
+WATER.basalt={...WATER.rocky,sandA:[.092,.088,.085],sandB:[.175,.165,.153],sandPatch:[.072,.069,.064]};
+WATER.marsh={...WATER.lake,sigA:[.47,.31,.22],sigS:[.025,.031,.019],sed:[.16,.14,.09],chop:.12,foamGen:.12,tau:115,sandA:[.095,.080,.057],sandB:[.215,.184,.135],sandPatch:[.09,.11,.043]};
 const LOCATIONS=[
   {name:'Tropical shallows',veg:'hawaii',cover:'open',kind:'tropical',type:0,seed:1.7,dx:.40,nx:520,nz:1000,xMin:-72,hmax:2.3,Hs:.24,T:6.4,obl:6,maxH:280,lights:['highSun','morning','late','moody']},
-  {name:'Tropical lagoon',cover:'dense',kind:'tropical',type:0,seed:4.3,dx:1.0,nx:520,nz:1200,xMin:-110,hmax:2.7,Hs:.30,T:7.2,obl:-9,maxH:280,lights:['highSun','morning','golden','moody']},
+  {name:'Tropical lagoon',form:1,cover:'dense',kind:'tropical',type:0,seed:4.3,dx:1.0,nx:520,nz:1200,xMin:-110,hmax:2.7,Hs:.30,T:7.2,obl:-9,maxH:280,lights:['highSun','morning','golden','moody']},
   {name:'Surf beach',veg:'florida',cover:'dunes',kind:'surf',type:1,seed:2.1,dx:.56,nx:560,nz:1000,xMin:-72,hmax:4.3,Hs:1.22,T:8.6,obl:7,maxH:380,lights:['morning','late','highSun','moody','storm']},
   {name:'Long sand coast',veg:'california',cover:'scrub',kind:'surf',type:1,seed:6.2,dx:1.05,nx:560,nz:1300,xMin:-130,hmax:5.0,Hs:1.3,T:10.2,obl:-8,maxH:380,lights:['golden','late','morning','moody','storm']},
   {name:'Rock shelf',veg:'atlantic',cover:'patchy',kind:'rocky',type:2,form:1,seed:3.3,dx:.50,nx:560,nz:1000,xMin:-110,hmax:4.5,Hs:2.1,T:8.8,obl:10,maxH:240,lights:['morning','highSun','late','moody','storm']},
@@ -62,6 +64,9 @@ const LOCATIONS=[
   {name:'Alpine lake',rock:'granite',rockTone:[.6,.62,.66],fall:[{z:-150,x:-130,kind:'cascade',win:[60,100]},{z:300,kind:'thread',far:true,lipH:760}],cover:'dense',kind:'rocky',water:'lake',flora:3,spread:80,farLod:1,slopeK:2.5,farStep:.03,marchK:10,type:2,form:6,seed:4.9,dx:.6,nx:600,nz:1000,xMin:-160,hmax:4.,Hs:.16,T:2.8,obl:4,maxH:2700,snow:1250,fish:.25,lights:['morning','highSun','late','golden','moody'],
    /* Deep in its valley the lake goes nearly black after the sun is well down, unless the moon is up. */
    todOff:['dusk','starry']},
+  {name:'Rocky island channel',rock:'granite',rockTone:[.84,.79,.75],veg:'aland',cover:'patchy',kind:'rocky',water:'rocky',flora:3,type:2,form:8,seed:6.7,dx:.85,nx:700,nz:1000,xMin:-280,hmax:4.8,Hs:1.05,T:8.2,obl:8,maxH:85,lights:['morning','late','highSun','moody','golden']},
+  {name:'Volcanic pocket beach',study:true,rock:'basalt',veg:'hawaii',cover:'open',kind:'rocky',water:'basalt',type:2,form:9,seed:4.45,dx:.8,nx:580,nz:820,xMin:-195,hmax:5.1,Hs:1.25,T:8.5,obl:-8,maxH:210,lights:['morning','late','moody','highSun']},
+  {name:'Tidal marsh creeks',study:true,tide:{amplitude:.92,period:390},spin:4,veg:'atlantic',cover:'open',kind:'surf',water:'marsh',type:1,form:10,seed:3.75,dx:.8,nx:448,nz:440,xMin:-186,hmax:3.4,Hs:.055,T:3.6,obl:2,maxH:70,lights:['morning','late','highSun','moody']},
 ];
 /* Waterfalls are switched off for now (the author, 25 November: "they don't look realistic yet"): no falls, no
    stream beds cut for them, no waterfall shots. Their settings stay above; ?falls=1 brings them back, for

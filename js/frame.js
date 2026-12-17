@@ -38,6 +38,7 @@ function plantList(S,force){
   const L=S.L; S.meshes=null;
   if(!force&&(S.kind==='top'||Q.has('nomesh'))) return;
   let low=1e9;
+  if(S.flight){ for(const p of FLIGHTS[S.flight].marks) low=Math.min(low,p[1]-groundAt(L,p[0],p[2])); }
   for(let i=0;i<=8;i++){ const t=i/8; low=Math.min(low,S.p0[1]+(S.p1[1]-S.p0[1])*t-groundAt(L,S.p0[0]+(S.p1[0]-S.p0[0])*t,S.p0[2]+(S.p1[2]-S.p0[2])*t)); }
   if(!force&&low>MESH_TREE+10&&S.kind!=='crossing') return;
   if(!listTex){ listTex=makeTex(LIST_N,LIST_N,{fmt:'RGBA32F',filter:'nearest'}); listTex2=makeTex(LIST_N,LIST_N,{fmt:'RGBA32F',filter:'nearest'}); listFBO=makeFBO(listTex,listTex2); }
@@ -73,7 +74,7 @@ function listBlock(S,C){
   const D=C.shrub?MESH_SHRUB:MESH_TREE;
   const a=C.tile*2.399,c=Math.cos(a),s=Math.sin(a),k=18/C.tile;
   let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;
-  for(const p of [S.p0,S.p1])for(const sx of [-1,1])for(const sz of [-1,1]){
+  for(const p of (S.flight?FLIGHTS[S.flight].marks:[S.p0,S.p1]))for(const sx of [-1,1])for(const sz of [-1,1]){
     const X=p[0]+sx*(D+6),Z=p[2]+sz*(D+6),u=(c*X-s*Z)*k,v=(s*X+c*Z)*k;
     x0=Math.min(x0,u);x1=Math.max(x1,u);z0=Math.min(z0,v);z1=Math.max(z1,v);
   }
@@ -102,7 +103,7 @@ function listDraw(S,C,B){
    studio) makes its shot on the spot as before. ?noahead switches this off. */
 const AHEAD={on:false,for:null,L:null,S:null,fail:null,seed:0,tries:0,calm:false,cache:new Map(),pend:null,pbo:null};
 const AHEAD_WAIT={}, AHEAD_NO={};
-function aheadMay(cur){ return RH.on&&!Q.has('noahead')&&!REEL_LIVE.on&&!state.next&&!state.paused&&!holdScene()&&!state.favOnly&&!PLAYLIST.on&&!cur.flying&&!cur.hold; }
+function aheadMay(cur){ return RH.on&&!Q.has('noahead')&&!REEL_LIVE.on&&!state.next&&!state.paused&&!holdScene()&&!state.favOnly&&!PLAYLIST.on&&!cur.flying&&!cur.continuous&&!cur.hold; }
 function aheadDrop(){
   const A=AHEAD; if(A.pend){ gl.deleteSync(A.pend.sync); A.pend=null; }
   A.for=null; A.L=null; A.S=null; A.fail=null; A.tries=0; A.cache.clear();
@@ -248,7 +249,7 @@ function drawBreakers(S,cam,asp,Li,dA,dB){
   gl.disable(gl.BLEND); gl.depthMask(true);
   S.lipCells=BRK_K*(cz1-cz0);
 }
-function renderView(S,u,out){ renderHDR(S,u); postProcess(S,RT.hdrA.t,out); }
+function renderView(S,u,out,live=false){ renderHDR(S,u,live); postProcess(S,RT.hdrA.t,out); }
 /* How thick the haze is: the lighting's own value, thicker over warm tropical water and much thinner in
    the clear mountain air at the lake; ?haze= scales it, to compare. */
 const HAZE_Q=Q.has('haze')?Math.max(+Q.get('haze')||0,0):1;
@@ -261,14 +262,16 @@ let LABEL=0;
 /* The march's quarter-size first pass (FS_VIEW_Z in js/shaders/view.js). Tools and films (?test) draw as
    before, without it, unless ?pre asks for it; ?nopre switches it off in the live window, to compare. */
 let PREMARCH=Q.has('pre')||(!TEST&&!Q.has('nopre'));
-function renderHDR(S,u){
+function renderHDR(S,u,live=false){
   /* A tool drawing a shot whose plants aren't baked yet (js/vegetation.js): bake them now. */
   if(TEST&&typeof vegBakeNow==='function'&&!vegReady(S)) vegBakeNow(S);
   const L=S.L,Li=LIGHTS[S.lightKey],W=waterOf(L),flora=floraOf(S),greenD=greenK(S)-1,cover=coverOf(S);
   const asp=RT.w/RT.h;
-  const cam=cameraFor(S,u,S.camT!==undefined?S.camT:performance.now()*.001,asp);
+  if(S.pelicans)pelicanPass.prepare(S,u*S.dur);
+  const routeCam=S.pelicans?pelicanPass.camera(u*S.dur,asp):cameraFor(S,u,S.camT!==undefined?S.camT:performance.now()*.001,asp);
+  const cam=live&&coastLandmark?coastLandmark.camera(S,routeCam):routeCam;
   /* S.opt: elements a recipe switched off, and its kind of plants and greenery (js/recipe.js). */
-  const cardD=!Q.has('nocards')&&S.opt?.plants!==false?CARD_RANGE:0;
+  const cardD=L.form!==10&&!Q.has('nocards')&&S.opt?.plants!==false?CARD_RANGE:0;
   /* The plants of the shot's vegetation preset (js/vegetation.js). */
   if(typeof vegUse==='function') vegUse(S);
   if(S.meshes===undefined) plantList(S);
@@ -287,9 +290,9 @@ function renderHDR(S,u){
   }
   const U={uJit:renderJit,uNoiseF:renderNoiseF,uRo:cam.ro,uR:cam.R,uU:cam.Up,uF:cam.F,uTan:cam.tan,uAspect:asp,uResY:RT.h,uSteps:Math.round(S.steps*(HQ?1.6:1)),uMarchK:L.marchK||4,
     uDomMin:L.domMin,uDomSize:L.domSize,uFarMin:L.farMin,uFarSize:[FAR_SPAN,FAR_SPAN],uDx:L.dx,uEdge:.06,uMaxH:S.maxH,uNearH:S.nearH,
-    uTide:0,uSimT:L.t,uTime:L.t,uChop:W.chop,uSwH:L.Hs*.6,
+    uTide:tideLevel(L),uSimT:L.t,uTime:L.t,uChop:W.chop,uSwH:L.Hs*.6,
     tTerr:L.terr,tTerrF:L.terrF,tLit:L.lit,tLitF:L.litFar,tRM0:L.rm0,tRM1:L.rm1,tFx:L.fx[L.fi],tAdv:L.adv[L.fi],tFFT:fftFinal,tCaus:causTex,tEnv:Li.env,tNoise:noiseTex,tLace:laceTex,tRock:rockTex,tCrown:crownTex[flora===0?1:0],
-    uSun:Li.sun,uSunE:Li.sunE,uSigA:W.sigA,uSigS:W.sigS,uSed:W.sed,uSandA:W.sandA,uSandB:W.sandB,uSandPatch:W.sandPatch,uType:L.type,uFlora:flora,uGreenD:greenD,uPlantCover:cover,uMixed:L.water?1:0,uRockAng:rockAngle(L),uGranite:L.rock==='granite'?1:0,uRockTone:L.rockTone||[1,1,1],uSnow:L.snow||0,uFarLod:L.farLod??4,uSlopeK:L.slopeK||1.6,uFarStep:L.farStep||.22,uFish:Q.has('nofish')||S.opt?.fish===false?0:L.fish??((L.kind==='tropical'||L.water==='tropical')?1:.35),
+    uSun:Li.sun,uSunE:Li.sunE,uSigA:W.sigA,uSigS:W.sigS,uSed:W.sed,uSandA:W.sandA,uSandB:W.sandB,uSandPatch:W.sandPatch,uType:L.type,uFlora:flora,uGreenD:greenD,uPlantCover:cover,uMixed:L.water?1:0,uRockAng:rockAngle(L),uGranite:L.rock==='granite'?1:0,uAland:L.form===8?1:0,uMarsh:L.form===10?1:0,uBasalt:L.rock==='basalt'?1:0,uRockTone:L.rockTone||[1,1,1],uSnow:L.snow||0,uFarLod:L.farLod??4,uSlopeK:L.slopeK||1.6,uFarStep:L.farStep||.22,uFish:Q.has('nofish')||S.opt?.fish===false?0:L.fish??((L.kind==='tropical'||L.water==='tropical')?1:.35),
     uSwK:L.swK,uSwA:L.swA,uWA:fA,uWB:fB,uFogB:fogOf(S,Li),uCloudShade:Li.cloudShade,uSunVis:Li.sunVis??1,uCloudT:S.t||0,uCldCover:Li.cover??.4,uCldSeed:Li.seed??0,uDA:dA,uDB:dB,uCardD:cardD,uCardS:cardD>0?SHRUB_RANGE:0,uShrubM:[plantInfo[12],plantInfo[13],plantInfo[14],plantInfo[15]],
     tExtra:LABEL?L.s[0]:clouds?RT.cloud.t:Li.envC,uCloudPx:clouds?1:0,uLabel:LABEL,uStars:Li.stars||0,uMoonSun:Li.moonSun||[0,-1,0],uMoonLit:Li.moonLit||0,uMoonK:Li.moonK||0,...(LABEL?PEOPLE_OFF:peopleUniforms(S,cam)),...vegUniforms(),
     ...fallUniforms(L),tGA0:RT.g.a0,tGA1:RT.g.a1,tGB0:RT.g.b0,tGB1:RT.g.b1,tZ:RT.z.t,uConeK:4,uPre:PREMARCH&&!LABEL?1:0};
@@ -313,10 +316,10 @@ function renderHDR(S,u){
     /* Plants: full models up close, one card per plant beyond that. */
     gl.depthFunc(gl.LEQUAL);
     if(S.meshes) drawMeshes(S,cam,asp,Li,dA,dB);
-    const ref=[0,1,2].map(i=>(S.p0[i]+S.p1[i])*.5);
+    const ref=S.flight?cam.ro:[0,1,2].map(i=>(S.p0[i]+S.p1[i])*.5);
     for(const C of CARD_LAYERS){
       const g=cardGrid(C,cam,asp);
-      use(PR.cards,{uJit:renderJit,uNoiseF:renderNoiseF,uRef:ref,uFreeView:S.kind==='top'?0:1,uMeshD:S.meshes?(C.shrub?MESH_SHRUB:MESH_TREE):0,uGrid:g.w,uShrub:C.shrub,TILE:C.tile,uType:flora,uGreenD:greenD,uPlantCover:cover,uRo:cam.ro,uR:cam.R,uU:cam.Up,uF:cam.F,uTan:cam.tan,uAspect:asp,uDA:dA,uDB:dB,uMaxD:C.range,uTime:L.t,uEdge:.06,
+      use(PR.cards,{uSolidHorizon:L.form===8?1:0,uJit:renderJit,uNoiseF:renderNoiseF,uRef:ref,uFreeView:S.kind==='top'?0:1,uMeshD:S.meshes?(C.shrub?MESH_SHRUB:MESH_TREE):0,uGrid:g.w,uShrub:C.shrub,TILE:C.tile,uType:flora,uGreenD:greenD,uPlantCover:cover,uRo:cam.ro,uR:cam.R,uU:cam.Up,uF:cam.F,uTan:cam.tan,uAspect:asp,uDA:dA,uDB:dB,uMaxD:C.range,uTime:L.t,uEdge:.06,
         uDomMin:L.domMin,uDomSize:L.domSize,uFarMin:L.farMin,uFarSize:[FAR_SPAN,FAR_SPAN],tTerr:L.terr,tTerrF:L.terrF,tLit:L.lit,tLitF:L.litFar,tNoise:noiseTex,
         tPA:plantA,tPL:plantL,uModel:plantInfo,tEnv:Li.env,uSun:Li.sun,uSunE:Li.sunE,uFogB:fogOf(S,Li),uCloudShade:Li.cloudShade,uCloudT:S.t||0,uCldCover:Li.cover??.4,uCldSeed:Li.seed??0,...vegUniforms()});
       setI2(PR.cards,'uOrigin',[g.x,g.z]);
@@ -325,6 +328,7 @@ function renderHDR(S,u){
   }
   /* People on the beach, umbrellas and cool boxes (js/people.js). */
   gl.depthFunc(gl.LEQUAL); drawPeople(S,cam,asp,Li,dA,dB);
+  if(S.pelicans)pelicanPass.draw(S,cam,asp,Li);
   if(L.brk&&!Q.has('nobreakers')&&S.opt?.breakers!==false) drawBreakers(S,cam,asp,Li,dA,dB);
   if(L.falls&&L.falls.some(F=>F.geo)&&!Q.has('nofallsheet')) drawFalls(S,cam,asp,Li,dA,dB);
   if(L.sp&&!Q.has('nospray')&&S.opt?.spray!==false){
@@ -382,6 +386,11 @@ function taaResolve(s,S,ldr){
   drawTo(s.f[dst]); s.i=dst; s.valid=true; s.frame=state.frames;
   s.prev={ro:[...c.ro],R:[...c.R],Up:[...c.Up],F:[...c.F],tan:c.tan};
 }
+function presentShot(tex){
+  use(PR.final,{tI:tex,uTx:[1/RT.w,1/RT.h],uTime:simTime%FFT_P,uSharp:state.scale<.99?.34:.2,uNoFxaa:TAA_ON?1:0});
+  drawTo(null,canvas.width,canvas.height);
+  state.lastTex=tex;
+}
 /* The picture of a shot: its smoothed history, or else what was last drawn into ldr. */
 function shotTex(S,ldr){ const s=TAA_ON&&RT.taa.find(x=>x.S===S&&x.valid); return s?s.t[s.i]:ldr.t; }
 function toggleTAA(){ TAA_ON=!TAA_ON; for(const s of RT.taa) s.valid=false; toast(TAA_ON?'Smoothing between frames on':'Smoothing between frames off'); }
@@ -398,7 +407,7 @@ function advanceSim(L,elapsed){
 let CALM=Q.has('calm');
 function toggleCalm(){
   CALM=!CALM; toast(CALM?'Calm mode: long, slow shots':'Calm mode off');
-  if(CALM&&state.cur&&!state.next&&!REEL_LIVE.on) cutTo(chooseNext(state.cur),rnd(3,4));
+  if(CALM&&state.cur&&!state.cur.continuous&&!state.next&&!REEL_LIVE.on) cutTo(chooseNext(state.cur),rnd(3,4));
 }
 /* upL: the coast the next shot will show, chosen as a shot begins so its plants can be prepared (frame). */
 /* capBy: the coasts and kinds of shot running below 60 a second just now, for the checks' readout. */
@@ -445,12 +454,13 @@ function applyScale(){
 /* ---- Favourites: the place, light and camera path of a shot, kept in this browser. The waves
    themselves are always new, so a favourite shows the same shot of a different moment. ---- */
 const FAV_KEY='coastline-favourites-v1';
-const FAV_FIELDS=['lightKey','kind','p0','p1','yaw0','yaw1','pitch','pitch1','fov','noise','steps','maxH','nearH','dur','cross'];
+const FAV_FIELDS=['lightKey','kind','p0','p1','yaw0','yaw1','pitch','pitch1','fov','noise','steps','maxH','nearH','dur','cross','flight'];
 function loadFavs(){ try{ return JSON.parse(localStorage.getItem(FAV_KEY))||[]; }catch(e){ return []; } }
 function saveFavs(f){ try{ localStorage.setItem(FAV_KEY,JSON.stringify(f)); return true; }catch(e){ return false; } }
 function shotOf(F){
   const L=LOCATIONS.find(l=>l.name===F.loc&&l.ready); if(!L) return null;
   const S={L,favId:F.id,start:0,t:0}; for(const k of FAV_FIELDS) S[k]=F[k];
+  if(S.flight && (!Object.hasOwn(FLIGHTS,S.flight)||FLIGHTS[S.flight].coast!==L.name)) delete S.flight;
   if(S.kind==='crossing'&&S.cross) crossProfile(S);
   liveFix(S);
   return S;
@@ -523,7 +533,7 @@ function goBack(){
 /* resize: a dissolve that may change the picture's size as it begins (calm mode and reels, which have no
    hard cuts to hide the change behind). A hard cut always may. */
 function cutTo(S,fadeDur,resize){
-  if(state.cur){ history.push(state.cur); if(history.length>30) history.shift(); }
+  if(state.cur && !state.cur.flying){ history.push(state.cur); if(history.length>30) history.shift(); }
   aheadDrop();
   /* Off screen until now, or a hard cut: the coast's clock can be wound back unseen (world.js). */
   if(!fadeDur||(S.L!==state.cur?.L&&S.L!==state.next?.L)) timeRebase(S.L);
@@ -546,6 +556,10 @@ function frame(now){
   const elapsed=Math.min((now-state.last)/1000,.25); state.last=now;
   if(elapsed>0&&elapsed<.25) state.dtAvg+=(elapsed*1000-state.dtAvg)*.06;
   /* A picture asked for while stopped (the rating's, js/rate.js): the last frame is shown again for it. */
+  if(state.paused&&coastLandmark?.active&&!state.next){
+    const S=state.cur,u=S.continuous?S.t/S.dur:Math.min(S.t/S.dur,1.2);
+    renderView(S,u,RT.ldrA.f,true);presentShot(RT.ldrA.t);grabNow();return;
+  }
   if(state.paused){ if(state.grab&&state.lastTex){ use(PR.final,{tI:state.lastTex,uTx:[1/RT.w,1/RT.h],uTime:simTime%FFT_P,uSharp:state.scale<.99?.34:.2,uNoFxaa:TAA_ON?1:0}); drawTo(null,canvas.width,canvas.height); grabNow(); } return; }
   rhythmBegin(now);
   simTime+=elapsed;
@@ -556,7 +570,7 @@ function frame(now){
   const cur=state.cur;
   advanceSim(cur.L,elapsed);
   /* hold: the studio has stopped the camera, while the sea goes on. */
-  cur.t+=cur.hold?0:elapsed;
+  cur.t+=cur.hold?0:elapsed*(cur.continuous&&CALM?.65:1);
   bakeLit(cur.L,cur.lightKey);
   const odd=(state.frames&1)===1;
   /* Vegetation presets (js/vegetation.js): two can be baked at once. The shot coming in bakes its own
@@ -566,7 +580,7 @@ function frame(now){
   /* The slideshow looks one shot ahead: the next coast is chosen as a shot begins, and its plants are baked
      while this shot plays, so the change of scene doesn't wait for them. Coasts are built and put away
      behind the picture (coastTend in world.js). */
-  if(COASTS.auto&&!REEL_LIVE.on&&!state.next){
+  if(COASTS.auto&&!REEL_LIVE.on&&!state.next&&!cur.continuous){
     if(state.frames%60===0) coastTend();
     if(!state.upL&&cur.t>1&&!holdScene()){ const L=coastNext(cur); if(L!==cur.L) state.upL=L; }
     if(state.upL&&vegReady(cur)) vegEnsure({L:state.upL});
@@ -574,16 +588,16 @@ function frame(now){
   /* And the next shot itself is made while this one plays (AHEAD above). */
   if(!TEST) aheadTick(cur);
   const vegHold=!vegReady(cur);
-  if((!state.next||odd||state.fade===0)&&!vegHold){ const s=taaBegin(cur); renderView(cur,Math.min(cur.t/cur.dur,1.2),RT.ldrA.f); taaResolve(s,cur,RT.ldrA); }
+  if((!state.next||odd||state.fade===0)&&!vegHold){ const s=taaBegin(cur); renderView(cur,cur.continuous?cur.t/cur.dur:Math.min(cur.t/cur.dur,1.2),RT.ldrA.f,true); taaResolve(s,cur,RT.ldrA); }
   let finalTex=shotTex(cur,RT.ldrA);
   if(state.next){
     const nx=state.next;
     if(nx.L!==cur.L) advanceSim(nx.L,elapsed);
-    nx.t+=elapsed;
     bakeLit(nx.L,nx.lightKey);
     const nxReady=vegReady(nx);
+    if(nxReady) nx.t+=elapsed*(nx.continuous&&CALM?.65:1);
     if((!odd||state.fade===0||vegHold)&&nxReady){ const s=taaBegin(nx); renderView(nx,nx.t/nx.dur,RT.ldrB.f); taaResolve(s,nx,RT.ldrB); }
-    if(nxReady) state.fade+=elapsed/state.fadeDur; else nx.t=0;
+    if(nxReady) state.fade+=elapsed/state.fadeDur;
     const k=Math.min(state.fade,1), ks=k*k*(3-2*k);
     use(PR.mix,{tA:finalTex,tB:shotTex(nx,RT.ldrB),uK:ks}); drawTo(RT.ldrM.f);
     finalTex=RT.ldrM.t;
@@ -594,17 +608,19 @@ function frame(now){
       if(nx.rhGrow){ nx.rhGrow=false; const t=nx.t; rhythmCut(nx,true); nx.t=t; }
     }
   }
-  use(PR.final,{tI:finalTex,uTx:[1/RT.w,1/RT.h],uTime:simTime%FFT_P,uSharp:state.scale<.99?.34:.2,uNoFxaa:TAA_ON?1:0}); drawTo(null,canvas.width,canvas.height);
-  state.lastTex=finalTex; grabNow();
+  presentShot(finalTex); grabNow();
   soundUpdate(state.next&&state.fade>.5?state.next:state.cur);
   /* Scene changes */
   /* The studio, or one recipe (?recipe=): the shot loops instead of changing. */
   /* The camera jumps back to its start there, so the coast's clock can be wound back unseen too: a screen
      left on one scene for days would otherwise lose the fine detail of its waves to rounding. */
-  if(!TEST&&!REEL_LIVE.on&&!state.next&&state.cur.t>=state.cur.dur&&holdScene()){ const c=state.cur; rhythmLearn(c); rhythmCut(c,true); c.t=0; timeRebase(c.L); }
+  if(!TEST&&!REEL_LIVE.on&&!state.next&&state.cur.t>=state.cur.dur&&holdScene()){
+    const c=state.cur; rhythmLearn(c); rhythmCut(c,true); c.t=0; timeRebase(c.L);
+    if(c.pelicans)coastLandmark?.reset();
+  }
   /* The next shot is usually made already (AHEAD); if its last answer is still on its way, the change
      waits for it, up to half a second. */
-  if(!TEST&&!REEL_LIVE.on&&!state.next&&state.cur.t>=state.cur.dur&&!(aheadBusy(state.cur)&&state.cur.t<state.cur.dur+.5)){
+  if(!TEST&&!REEL_LIVE.on&&!state.next&&!state.cur.continuous&&state.cur.t>=state.cur.dur&&!(aheadBusy(state.cur)&&state.cur.t<state.cur.dur+.5)){
     const S=aheadTake(state.cur)||chooseNext(state.cur);
     /* Calm mode only dissolves, slowly. With no hard cuts to hide behind, frame rate and resolution are
        adjusted as each dissolve begins. Otherwise a shot that needs a smaller picture comes in on a cut. */
@@ -639,7 +655,7 @@ addEventListener('keydown',e=>{
   if(k==='g'){ toggleFly(); return; }
   if(k==='f'){ toggleFull(); }
   else if(k===' '){ togglePause(); e.preventDefault(); }
-  else if(k==='n'||e.key==='ArrowRight'){ if(state.cur&&!state.next) cutTo(aheadTake(state.cur)||chooseNext(state.cur),0); }
+  else if(k==='n'||e.key==='ArrowRight'){ if(state.cur?.continuous){ const ids=Object.keys(FLIGHTS); location.href=flightURL(ids[(ids.indexOf(state.cur.flight)+1)%ids.length]); return; } if(state.cur&&!state.next) cutTo(aheadTake(state.cur)||chooseNext(state.cur),0); }
   else if(e.key==='ArrowLeft'){ if(state.cur) goBack(); }
   else if(k==='l'){ if(state.cur) toggleFav(); }
   else if(k==='p'){ toggleFavOnly(); }

@@ -74,8 +74,9 @@ function seaVoices(ctx,dest,B,t0=0){
   const loop=(name,phase)=>{
     const s=ctx.createBufferSource(); s.buffer=B[name]; s.loop=true;
     const f=ctx.createBiquadFilter(); f.type='lowpass'; f.Q.value=.5; f.frequency.value=18000;
-    const g=ctx.createGain(); g.gain.value=0; s.connect(f); f.connect(g); g.connect(dest);
-    s.start(0,(t0+phase)%B[name].duration); return {s,f,g};
+    const g=ctx.createGain(), p=ctx.createStereoPanner(); g.gain.value=0;
+    s.connect(f); f.connect(p); p.connect(g); g.connect(dest);
+    s.start(0,(t0+phase)%B[name].duration); return {s,f,g,p};
   };
   const V={distant:loop('distant',3.1),near:loop('near',11.7),wash:loop('wash',7.3),lap:loop('lap',19.9),rocks:loop('rocks',5.3)};
   /* Wind: band-passed noise; the gusts are made in set. */
@@ -95,6 +96,11 @@ function seaVoices(ctx,dest,B,t0=0){
       set(V.near.g.gain,v.roarG,.35); set(V.near.f.frequency,v.roarF,.4);
       set(V.rocks.g.gain,v.rockG,.35); set(V.rocks.f.frequency,v.roarF,.4);
       set(V.wash.g.gain,v.hissG,.5); set(V.wash.f.frequency,v.hissF,.5);
+      set(V.distant.p.pan,step(v.farPan??0,.01),1.2);
+      set(V.near.p.pan,step(v.breakPan??0,.01),.6);
+      set(V.rocks.p.pan,step(v.breakPan??0,.01),.6);
+      set(V.wash.p.pan,step(v.washPan??0,.01),.8);
+      set(V.lap.p.pan,step(v.shorePan??0,.01),.9);
       set(V.lap.g.gain,v.lapG,.5); set(V.lap.f.frequency,v.lapF,.5);
       /* Gusts: three slow swells that rarely line up, from nearly still to a push, and the pitch rises
          with the push. Film time, so a film's pieces agree. */
@@ -183,7 +189,7 @@ function soundSample(S){
   gl.bindFramebuffer(gl.FRAMEBUFFER,SOUND.fbo); gl.bindBuffer(gl.PIXEL_PACK_BUFFER,SOUND.pbo);
   gl.readPixels(0,0,SND_W,SND_H,gl.RGBA,gl.UNSIGNED_BYTE,0);
   gl.bindBuffer(gl.PIXEL_PACK_BUFFER,null); gl.bindFramebuffer(gl.FRAMEBUFFER,null);
-  const cam=cameraFor(S,Math.min(S.t/S.dur,1),S.camT!==undefined?S.camT:performance.now()*.001,1);
+  const cam=cameraFor(S,S.continuous?S.t/S.dur:Math.min(S.t/S.dur,1),S.camT!==undefined?S.camT:performance.now()*.001,1);
   SOUND.pend={sync:gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0),S,cam:{ro:cam.ro,R:cam.R},t:performance.now()/1000};
 }
 /* From the grid in SOUND.data: the levels, into SOUND.lv, and a wave breaking near the drone, if one just
@@ -210,6 +216,7 @@ function soundSample(S){
    rbn, rbf, rfn the distances most of each comes from. The older roar and hiss (fresh white water and
    foam near the drone, compressed like the ear) still drive the wave detector. */
 const SND_R0=6, SND_RN=60;
+const SND_RIDGE_POINTS=[.25,.5,.75,.9];
 /* Air absorption: about 3 dB per 100 m at 4 kHz and 10 dB per 100 m at 8 kHz, alpha(f) = 0.1 (f/8 kHz)^1.74
    dB per metre. A voice's low-pass goes where its sound has lost 3 dB over r metres. */
 const airCut=r=>Math.min(18000,Math.max(650,8000*Math.pow(30/Math.max(r,1),.575)));
@@ -218,12 +225,24 @@ function soundLevels(S,cam,t){
   const det=S._snd&&S._snd.L===L?S._snd:(S._snd={L,prev:null,t:0,base:0,r:0,last:t-2,rs:[]});
   const prev=det.prev, h=Math.max(ro[1],1.5), R0=SND_R0*SND_R0, RN=SND_RN*SND_RN;
   let Ibn=0,Ibf=0,rbn=0,rbf=0,Ifn=0,rfn=0,Bs=0,bx=0,rq=0;
+  let nearSide=0,farSide=0,foamSide=0,shadow=0;
   for(let j=0;j<SND_H;j++)for(let i=0;i<SND_W;i++){
     const x=L.domMin[0]+(i+.5)/SND_W*L.domSize[0],z=L.domMin[1]+(j+.5)/SND_H*L.domSize[1];
     const dx=x-ro[0],dz=z-ro[2],d2=dx*dx+ro[1]**2+dz*dz,w=cell/(d2+400);
     const k=(j*SND_W+i)*4,foam=D[k]/255,bub=D[k+1]/255;
     roar+=bub*w; hiss+=foam*w;
     const r2=dx*dx+h*h+dz*dz,r=Math.sqrt(r2),q=cell/(r2+R0),nr=1/(1+r2/RN);
+    const side=(dx*R[0]-h*R[1]+dz*R[2])/r;
+    nearSide+=side*bub*q*nr; farSide+=side*bub*q*(1-nr); foamSide+=side*foam*q*nr;
+    if((bub||foam) && r<230 && L.grid){
+      // Intervening ground absorbs the near surf's high frequencies as the drone rounds a point.
+      let blocked=0;
+      for(const u of SND_RIDGE_POINTS){
+        const ridge=groundAt(L,ro[0]+dx*u,ro[2]+dz*u);
+        blocked=Math.max(blocked,sndStep(1,8,ridge-h*(1-u)));
+      }
+      shadow+=blocked*(bub+foam)*q*nr;
+    }
     if(bub>0){ const a=bub*q; Ibn+=a*nr; rbn+=a*nr*r; Ibf+=a*(1-nr); rbf+=a*(1-nr)*r; Bs+=bub*cell; bx+=bub*cell*x; }
     if(foam>0){ const a=foam*q*nr; Ifn+=a; rfn+=a*r; }
     if(prev){ const d=bub-prev[k+1]/255; if(d>0){ rise+=d*w; rc+=d*q*r; rq+=d*q; px+=d*w*(dx*R[0]+dz*R[2])/Math.sqrt(d2); } }
@@ -241,6 +260,11 @@ function soundLevels(S,cam,t){
   SOUND.lv.bed=Math.min(1,Math.pow((Ibf+Ibn)/SND_IREF,.375));
   /* How far the shore is, for the lapping of calm water. */
   const sx=typeof shoreAt==='function'?shoreAt(L,ro[2]):ro[0]; SOUND.lv.shore=Math.hypot(ro[0]-sx,h);
+  Object.assign(SOUND.lv,{
+    breakPan:.72*nearSide/Math.max(Ibn,1e-9), farPan:.30*farSide/Math.max(Ibf,1e-9),
+    washPan:.67*foamSide/Math.max(Ifn,1e-9), shadow:shadow/Math.max(Ibn+Ifn,1e-9),
+    shorePan:.55*((sx-ro[0])*R[0]-h*R[1])/Math.max(SOUND.lv.shore,1)
+  });
   let ev=null;
   if(prev){
     const dt=Math.min(Math.max(t-det.t,.05),2), r=rise/dt*SOUND.kR, lo=Math.min(...det.rs);
@@ -289,18 +313,23 @@ function soundMix(S,v){
   const Ibn=I('Ibn',P(v.roar)), Ibf=I('Ibf',P(v.bed)), Ifn=I('Ifn',SND_IREF*Math.pow(v.hiss||0,2)/SND_FOAMK);
   /* The near surf: its average over several seconds as softened distance gives it, times each wave's rise
      and fall at full size (amplitude as the square root of intensity). */
-  const avg=Math.max(I('IbnAvg',Ibn),1e-6), near=Math.min(1.6,sndGain(avg)*Math.min(2,Math.sqrt(Ibn/avg)));
+  const avg=Math.max(I('IbnAvg',Ibn),1e-6), near=Math.min(1.6,sndGain(avg)*Math.min(2,Math.pow(Ibn/avg,.7)));
   const far=Math.max(.1,sndGain(Ibf)), fizz=sndGain(Ifn*SND_FOAMK,1);
+  const shelter=v.shadow||0, nearGain=1-.23*shelter, highPassage=1-.58*shelter;
+  // Within earshot of a single front the bed falls away between sets.
+  const local=1-sndStep(28,95,I('rbn',95));
+  const pulse=1+local*(Math.max(.42,Math.min(1.3,Math.sqrt(Ibn/avg)))-1);
   /* Calm water laps at the shore: as loud as it is close, falling 4.5 dB per doubling past 25 m. */
   const lapN=Math.min(1,Math.pow(25/Math.max(I('shore',30),25),.75));
   /* The factors make a camera 8 m from the surf sound as it did before distance was modelled. */
   return {
-    bedG:.37*far*rough*(m.wash??1), bedF:Math.min(6500,airCut(I('rbf',150))),
-    roarG:.26*near*rough*surf*(1-.45*C.rocky), roarF:Math.min(9500,airCut(I('rbn',30))),
-    rockG:.35*C.rocky*Math.min(1,near)*surf,
-    hissG:.42*fizz*rough*surf, hissF:Math.min(11500,airCut(I('rfn',30))),
+    breakPan:v.breakPan||0, farPan:v.farPan||0, washPan:v.washPan||0, shorePan:v.shorePan||0,
+    bedG:.35*far*rough*pulse*(m.wash??1), bedF:Math.min(6500,airCut(I('rbf',150))),
+    roarG:.26*near*rough*surf*(1-.45*C.rocky)*nearGain, roarF:highPassage*Math.min(9500,airCut(I('rbn',30))),
+    rockG:.35*C.rocky*Math.min(1,near)*surf*nearGain,
+    hissG:.42*fizz*rough*pulse*surf*nearGain, hissF:highPassage*Math.min(11500,airCut(I('rfn',30))),
     lapG:.55*C.calm*lapN*(.4+.6*Math.min(1,v.hiss*2+.2))*surf, lapF:Math.min(11000,airCut(I('shore',30))),
-    crashG:1.6*(1-.8*C.calm)*surf, crashF:Math.min(12000,airCut(I('rbn',30))),
+    crashG:1.6*(1-.8*C.calm)*surf*nearGain, crashF:highPassage*Math.min(12000,airCut(I('rbn',30))),
     /* A drone high up hears more wind than surf. */
     wind:(.05+.12*(Li.cover||0)+(S.lightKey==='storm'||Li.storm?.12:0)+.06*sndStep(25,150,h))*(m.wind??1)};
 }
@@ -316,7 +345,7 @@ function crashOf(S,e,x){
   if(!pool.length) return null;
   const big=sndStep(.6,1.9,L.Hs), r=Math.max(e.r||15,1);
   return {name:pool[Math.floor(h(2)*pool.length)],rate:(1.06-.26*big)*(.93+.14*h(3)),pan:e.pan*.8,
-    gain:Math.min(1,e.s*x.crashG*Math.pow(15/Math.max(r,15),.56)),f:Math.min(12000,airCut(r)),delay:r/343,attack:.015+r/500};
+    gain:Math.min(1,e.s*x.crashG*Math.pow(15/Math.max(r,15),.56)),f:Math.min(x.crashF??12000,airCut(r)),delay:r/343,attack:.015+r/500};
 }
 /* Every frame: glide each voice toward its level, so changes are smooth, and play any wave that broke. */
 function soundUpdate(S){

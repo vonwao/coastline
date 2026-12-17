@@ -6,25 +6,35 @@
 
    The flight has momentum, like a real drone: it eases into speed and drifts to a stop. It keeps at least
    two metres above the ground and water, and inside the simulated area, where the waves are real. */
-const FLY={on:false,keys:new Set(),v:[0,0,0],yaw:0,pitch:-.35,S:null,lastList:null,lastNear:0,drag:null};
+const FLY={on:false,keys:new Set(),v:[0,0,0],yaw:0,pitch:-.35,S:null,resume:null,lastList:null,lastNear:0,drag:null};
 
 function flyStart(){
   const C=state.next||state.cur; if(!C) return;
-  const cam=cameraFor(C,Math.min(C.t/C.dur,1),C.camT!==undefined?C.camT:performance.now()*.001,1);
+  const cam=(coastLandmark?.active||C.pelicans)&&C===state.cur&&C._cam?C._cam:cameraFor(C,C.continuous?C.t/C.dur:Math.min(C.t/C.dur,1),C.camT!==undefined?C.camT:performance.now()*.001,1);
+  coastLandmark?.reset();
   /* Start where the slideshow's camera is, looking the same way. A straight-down shot starts tilted
      forward instead, which is easier to fly. */
   FLY.yaw=Math.atan2(cam.F[2],cam.F[0]);
   if(C.kind==='top'){ FLY.yaw=Math.atan2(cam.Up[2],cam.Up[0]); FLY.pitch=-.6; } else FLY.pitch=Math.asin(Math.max(-1,Math.min(1,cam.F[1])));
   const L=C.L;
   const S={L,lightKey:C.lightKey,kind:'angled',noise:0,p0:cam.ro.slice(),p1:cam.ro.slice(),yaw0:FLY.yaw,yaw1:FLY.yaw,
-    pitch:FLY.pitch,fov:FOV_ANG,steps:L.kind==='rocky'?40:38,maxH:L.maxH,nearH:maxGroundNear(L,cam.ro[0],cam.ro[2],380)+14,dur:1e9,t:0,start:0,flying:true};
+    pitch:FLY.pitch,fov:C.fov,steps:L.kind==='rocky'?40:38,maxH:L.maxH,nearH:maxGroundNear(L,cam.ro[0],cam.ro[2],380)+14,dur:1e9,t:0,start:0,flying:true};
+  FLY.resume=C.flight||C.pelicans?C:null;
   FLY.S=S; FLY.v=[0,0,0]; FLY.lastList=cam.ro.slice(); FLY.lastNear=performance.now(); FLY.on=true;
   state.next=null; state.cur=S;
   toast('Flying: W A S D to move, E Q up and down, arrows or mouse to look, Shift fast, G to stop');
 }
 function flyStop(){
   FLY.on=false; FLY.keys.clear();
-  if(state.cur&&state.cur.flying) cutTo(chooseNext(state.cur),0);
+  const route=FLY.resume;
+  FLY.resume=null;
+  if(state.cur?.flying && route){
+    const t=route.t;
+    cutTo(route,1.2); route.t=t;
+    toast('Resuming '+(route.pelicans?'Pelican Pass':FLIGHTS[route.flight].name));
+    return;
+  }
+  if(state.cur?.flying) cutTo(chooseNext(state.cur),0);
   toast('Back to the slideshow');
 }
 function toggleFly(){ if(FLY.on) flyStop(); else flyStart(); }

@@ -110,7 +110,7 @@ function rhythmSample(S,ms){
     if(Math.abs(h.px-p1)>p1*.15){ const F=(c1*h.px-h.ema*p1)/(h.px-p1); RH.fix=+(RH.fix+(Math.min(Math.max(F,2),.8*Math.min(c1,h.ema))-RH.fix)*.25).toFixed(2); rhythmSave(); }
   }
   if(FPS_FIX||S!==state.cur) return;
-  const r=S.rate>=45?60:S.rate>=25?30:20, left=S.dur-S.t, may=!Q.has('res')&&!state.next&&!S.hold;
+  const r=S.rate>=45?60:S.rate>=25?30:20, left=S.continuous?Infinity:S.dur-S.t, may=!Q.has('res')&&!state.next&&!S.hold;
   /* The size that would fit the rate, by what the frames cost now. */
   const fit=x=>state.scale*Math.sqrt(Math.max(RH_FIT[r]-RH.fix,1)/Math.max(x-RH.fix,1));
   const resize=s=>{ h.was=[h.px,h.ema]; state.scale=Math.floor(s*50)/50; applyScale(); h.n=0; h.skip=3; h.hi=0; h.px=RT.w*RT.h/1e6; };

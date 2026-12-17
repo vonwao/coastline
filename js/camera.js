@@ -609,6 +609,7 @@ function buildRise(L,lk,kind,dur,pace,sunOk){
   return S;
 }
 function cameraFor(S,u,t,aspect){
+  if(S.flight) return flightCamera(S,u);
   const e=u*u*(3-2*u); const k=.15*e+.85*u;
   const p=[0,1,2].map(i=>S.p0[i]+(S.p1[i]-S.p0[i])*k);
   /* A crossing's height follows its profile (crossProfile above). */

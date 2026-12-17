@@ -193,6 +193,14 @@ function camKnobs(S){
 }
 /* Set some knobs (an object of knob: value) and rebuild the exact path from all of them. */
 function setCamKnobs(S,k){
+  if(S.flight){
+    if(k.fov!==undefined) S.fov=k.fov*RAD;
+    if(k.dur!==undefined){
+      const phase=S.t/S.dur;
+      S.dur=Math.max(.5,k.dur); S.t=phase*S.dur;
+    }
+    return;
+  }
   const K=Object.assign(camKnobs(S),k), L=S.L;
   const c=[shoreAt(L,K.along)+K.offshore,K.height,K.along];
   S.yaw0=K.heading*RAD; S.yaw1=S.yaw0+K.turn*RAD;
@@ -446,7 +454,7 @@ function normRecipe(R){
   if(R.lightKey&&!R.camera){
     /* A saved favourite: the same shot, in the favourites' own layout. */
     const path={}; for(const k of ['p0','p1','yaw0','yaw1','pitch','pitch1','fov','noise','steps','maxH','nearH','dur','cross']) if(R[k]!==undefined) path[k]=R[k];
-    return {v:1,name:R.name,loc:R.loc,light:{preset:R.lightKey},camera:{kind:R.kind,path}};
+    return {v:1,name:R.name,loc:R.loc,light:{preset:R.lightKey},camera:R.flight?{kind:R.kind,flight:R.flight,dur:R.dur,fov:R.fov===undefined?undefined:R.fov/RAD}:{kind:R.kind,path}};
   }
   /* Shorthands a person or an AI might write: "light":"golden" for {"preset":"golden"}, "camera":"top" for
      {"kind":"top"}. */
@@ -462,7 +470,7 @@ function unknownKeys(R,warn){
   for(const g of RECIPE_GROUPS){
     const o=R[g]; if(o===undefined) continue;
     if(!o||typeof o!=='object'||Array.isArray(o)){ warn.push(`${g}: should be an object, like {"${g==='camera'?'kind':'…'}": …}; it was left out`); continue; }
-    for(const k in o) if(!(g==='camera'&&k==='path')&&!schemaParam(g+'.'+k)) warn.push(`${g}.${k}: not a setting, so it was left out`);
+    for(const k in o) if(!(g==='camera'&&(k==='path'||k==='flight'))&&!schemaParam(g+'.'+k)) warn.push(`${g}.${k}: not a setting, so it was left out`);
   }
 }
 /* The scene on screen as a recipe. Knobs are written beside the exact path for reading and editing. */
@@ -487,7 +495,7 @@ function recipeFromShot(S){
   if(S.recipeName) R.name=S.recipeName;
   R.loc=L.name;
   if(L.real) R.coast=REAL_ID;
-  Object.assign(R,{light,waves,water,elements:{plants:o.plants!==false,greenery:r2(o.greenery??1,2),flora:o.flora||'coast',vegetation:o.vegetation||'coast',cover:o.cover||'coast',fish:o.fish!==false,spray:o.spray!==false,breakers:o.breakers!==false,people:o.people||'coast'},sound,camera:cam});
+  Object.assign(R,{light,waves,water,elements:{plants:o.plants!==false,greenery:r2(o.greenery??1,2),flora:o.flora||'coast',vegetation:o.vegetation||'coast',cover:o.cover||'coast',fish:o.fish!==false,spray:o.spray!==false,breakers:o.breakers!==false,people:o.people||'coast'},sound,camera:S.flight?{flight:S.flight,kind:S.kind,fov:r2(S.fov/RAD,3),dur:S.dur}:cam});
   return R;
 }
 /* ---- An exact path's numbers, kept in range ----
@@ -540,7 +548,11 @@ function shotFromRecipe(R0){
     if(C[k]===undefined) continue;
     const v=checkValue(schemaParam('camera.'+k),C[k],warn); if(v!==undefined) knobs[k]=v;
   }
-  if(P&&vec(P.p0)&&vec(P.p1)){
+  if(C.flight && (!Object.hasOwn(FLIGHTS,C.flight)||FLIGHTS[C.flight].coast!==L.name))
+    warn.push(`camera.flight: "${C.flight}" has no route on ${L.name}; a standard path was used`);
+  if(C.flight && (S=flightShot(C.flight,L,lightKey))){
+    setCamKnobs(S,knobs);
+  } else if(P&&vec(P.p0)&&vec(P.p1)){
     kind=kind||'angled';
     /* Every number of the path is kept inside PATH_RANGE, and a change is listed, as for the levers. */
     const num=(v,d,k)=>pathNum(v,d,k,warn);
@@ -725,7 +737,9 @@ function recipeFromLink(s){
   const b=s.replace(/-/g,'+').replace(/_/g,'/');
   return JSON.parse(decodeURIComponent(escape(atob(b+'==='.slice((b.length+3)%4)))));
 }
-const RECIPE0=(()=>{ const v=Q.get('recipe'); if(!v) return null; try{ return normRecipe(recipeFromLink(v)); }catch(e){ console.warn('[recipe] could not read ?recipe=',e.message); return null; } })();
+const RECIPE0=(()=>{ if(MARSH_FLOAT_MODE)return normRecipe(MARSH_FLOAT_STUDY);
+  if(PELICAN_MODE)return normRecipe(PELICAN_STUDY);
+  const v=Q.get('recipe'); if(!v) return null; try{ return normRecipe(recipeFromLink(v)); }catch(e){ console.warn('[recipe] could not read ?recipe=',e.message); return null; } })();
 /* One recipe: build only its coast, so it starts in seconds. */
 const RECIPE_ONLY=(()=>{ if(!RECIPE0||STUDIO||Q.has('only')) return null;
   const i=typeof RECIPE0.loc==='number'?RECIPE0.loc:LOCATIONS.findIndex(l=>l.name.toLowerCase()===String(RECIPE0.loc||'').toLowerCase());
@@ -747,5 +761,5 @@ function recipeFirst(){
   let R=RECIPE0;
   if(!R&&STUDIO){ try{ R=JSON.parse(localStorage.getItem('coastline-studio-last-v1')||'null'); }catch(e){ R=null; } }
   if(!R) return null;
-  try{ const S=shotFromRecipe(R); S.t=0; return S; }catch(e){ console.warn('[recipe]',e.message); return null; }
+  try{ const S=shotFromRecipe(R); S.t=0; if(PELICAN_MODE)S.pelicans=true; return S; }catch(e){ console.warn('[recipe]',e.message); return null; }
 }

@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <title>Coastline</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="js/landmark.css">
+<link rel="stylesheet" href="js/marsh-floats.css">
 <style>
   html,body{margin:0;height:100%;background:#000;overflow:hidden}
   canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
@@ -29,7 +31,7 @@
 </style>
 </head>
 <body>
-<canvas id="c"></canvas>
+<canvas id="c" tabindex="0" data-landmark aria-label="Live coast. Click a landmark to follow it, or press Enter to follow the center of the view."></canvas>
 <div id="load"><div id="msg">Preparing the coastline</div><div id="bar"><div id="fill"></div></div></div>
 <div id="hud"></div>
 <div id="toast"></div>
@@ -41,6 +43,10 @@
 <script src="js/shaders/ocean.js"></script>
 <script src="js/shaders/sky.js"></script>
 <script src="js/shaders/terrain.js"></script>
+<script src="js/shaders/islands.js"></script>
+<script src="js/shaders/pocket.js"></script>
+<script src="js/shaders/marsh.js"></script>
+<script src="js/shaders/pelican.js"></script>
 <script src="js/shaders/sim.js"></script>
 <script src="js/shaders/people.js"></script>
 <script src="js/shaders/view.js"></script>
@@ -60,6 +66,8 @@
 <script src="js/vegetation.js"></script>
 <script src="js/targets.js"></script>
 <script src="js/camera.js"></script>
+<script src="js/flights.js"></script>
+<script src="js/studies.js"></script>
 <script src="js/recipe.js"></script>
 <script src="js/presets.js"></script>
 <script src="js/reel.js"></script>
@@ -73,10 +81,15 @@
 <script src="reels/golden-hour.js"></script>
 <script src="reels/along-the-shore.js"></script>
 <script src="js/rhythm.js"></script>
+<script src="js/landmark.js"></script>
 <script src="js/frame.js"></script>
 <script src="js/fly.js"></script>
 <script src="js/render.js"></script>
 <script src="js/wallpaper.js"></script>
+<script src="js/marsh-floats.js"></script>
+<script src="js/pelican-mesh.js"></script>
+<script src="js/pelican-pass.js"></script>
+<script src="js/coast-look.js"></script>
 <script src="js/main.js"></script>
 <script src="js/studio.js"></script>
 <script src="js/menu.js"></script>

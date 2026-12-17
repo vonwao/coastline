@@ -54,7 +54,7 @@
      other settings except the ones that choose what plays and its light. */
   const open=(set,keepCalm=true)=>{
     const u=new URLSearchParams(location.search);
-    for(const k of ['light','clock','hour','preset','reel','movie','take','studio','recipe','calm','sound']) u.delete(k);
+    for(const k of ['light','clock','hour','preset','reel','movie','take','studio','recipe','study','flight','slideshow','calm','sound']) u.delete(k);
     if(keepCalm&&CALM) u.set('calm','1');
     if(SOUND.on) u.set('sound','1');
     for(const [k,v] of Object.entries(set)) u.set(k,v);
@@ -68,6 +68,8 @@
   M.innerHTML=`
     <div class="top"><b>Coastline</b><button class="x" data-do="close" title="Close (Esc)">✕</button></div>
     <div id="mNow"></div>
+    <h3>Flights</h3>
+    <div class="row">${Object.entries(FLIGHTS).map(([id,r])=>`<a data-flight="${id}" href="${flightURL(id)}">${r.name.replace(/ flight$/,'')}</a>`).join('')}<a data-flight="" href="${flightURL('')}">Slideshow</a></div>
     <h3>Watch</h3>
     <div class="row">
       <button class="sw" data-do="calm" title="Long, slow shots joined by slow dissolves, for a screen left running (C)">Calm</button>
@@ -95,6 +97,10 @@
       <button data-do="rate" title="Rate the scene on screen, with a comment (R; keys 1 to 5 rate at once)">★ Rate this scene</button>
       <button data-do="fav" title="Add the scene on screen to your favourites, or take it out (L)">♥ Favourite</button>
     </div>
+    <h3>Landscape studies</h3>
+    <div class="row"><a href="${here}?study=pelican-pass&amp;seed=21${SOUND.on?'&amp;sound=1':''}">Pelican Pass · skim the swell</a></div>
+    <div class="row"><a href="${here}?study=marsh-floats${SOUND.on?'&amp;sound=1':''}">Drop floats at the tidal marsh fork</a></div>
+    <div class="row"><a href="field/index.html?detail=full">Ten landscapes · compare flight lenses</a>${COAST_STUDIES.map(r=>`<a href="${here}?recipe=${recipeToLink(r)}${SOUND.on?'&amp;sound=1':''}">${esc(r.name)}</a>`).join('')}</div>
     <h3>Make</h3>
     <div class="row">
       <a href="${open({studio:'1'},false)}" title="A panel beside the picture that edits the scene on screen: coast, camera, light, waves, water">Studio</a>
@@ -118,6 +124,7 @@
       <b>B</b><span>a real beach</span>
       <b>R</b><span>rate the scene, with a comment; 1 to 5 rate at once</span>
       <b>L · P · E</b><span>favourite · favourites only · save favourites to a file</span>
+      <b>Click · Esc</b><span>follow a landmark · return to the flight view</span>
       <b>G</b><span>fly the drone (W A S D, E Q, mouse, Shift)</span>
       <b>H</b><span>stats: frames a second, picture size</span>
       <b>T</b><span>smoothing between frames on or off</span>
@@ -138,6 +145,7 @@
   function sync(){
     const on={calm:CALM,sound:SOUND.on,full:!!document.fullscreenElement,favonly:!!state.favOnly,pause:!!state.paused,fly:FLY.on};
     for(const [k,v] of Object.entries(on)) M.querySelector(`[data-do=${k}]`).classList.toggle('on',v);
+    for(const link of M.querySelectorAll('[data-flight]')) link.href=flightURL(link.dataset.flight);
     const ln=lightNow();
     M.querySelectorAll('[data-light]').forEach(b=>b.classList.toggle('on',b.dataset.light===ln));
     const S=state.next||state.cur;
@@ -147,6 +155,7 @@
     /* Now: what is on, each with a switch off. */
     const chips=[];
     const chip=(label,k,title)=>chips.push(`<span class="chip" title="${esc(title)}">${esc(label)}<button data-off="${k}" title="Switch off">✕</button></span>`);
+    if(S?.continuous) chips.push(esc(FLIGHTS[S.flight].name));
     if(playing) chips.push(`<span class="chip" style="padding-right:8px">Film: ${esc(playing.R.title)}</span>`);
     if(ln==='beach') chip(`Following ${LIVE.name||'a real beach'}`,'beach','Its time of day, weather and waves, as they are now. Remembered for next time.');
     else if(ln==='clock') chip('Light: your clock','light','The light follows your own time of day');
@@ -170,7 +179,8 @@
       if(ln==='beach'&&!Q.has('light')&&!Q.has('clock')&&!Q.has('hour')){ beachGo(null); setTimeout(sync,50); return; }
       location.href=open({}); return;
     }
-    location.href=open(k==='clock'?{clock:'1'}:{light:k});
+    const flight=state.cur?.continuous?{flight:state.cur.flight}:{};
+    location.href=open(k==='clock'?{clock:'1'}:{...flight,light:k});
   }
   M.addEventListener('click',e=>{
     const off=e.target.closest('[data-off]');

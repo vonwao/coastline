@@ -18,10 +18,11 @@ function timeRebase(L){ if(L.t>SIM_P) L.t%=SIM_P; }
 function buildPrograms(){
   const P=(n,f,v)=>PR[n]=makeProgram(n,f,v);
   P('noise',FS_NOISE);P('noise3',FS_NOISE3);P('clouds',FS_CLOUDS);P('lace',FS_LACE);P('crown',FS_CROWN);P('rockH',FS_ROCKH);P('rockN',FS_ROCKN);P('plantBake',FS_PLANT_BAKE,VS_PLANT_BAKE);P('plantList',FS_PLANT_LIST);P('mesh',FS_MESH,VS_MESH);P('cards',FS_CARDS,VS_CARDS);P('spec',FS_SPEC);P('fft',FS_FFT);P('copy',FS_COPY);
-  P('caus',FS_CAUS,VS_CAUS);P('sky',FS_SKY);FS_TERRAIN_KINDS.forEach((f,i)=>P('terrain'+i,f));P('terrainMix',FS_TERRAIN_MIX);P('lit',FS_LIT);P('grid',FS_GRID);
+  P('caus',FS_CAUS,VS_CAUS);P('sky',FS_SKY);FS_TERRAIN_KINDS.forEach((f,i)=>P('terrain'+i,f));P('terrainMix',FS_TERRAIN_MIX);P('islands',FS_TERRAIN_ISLANDS);P('pocket',FS_TERRAIN_POCKET);P('marsh',FS_TERRAIN_MARSH);P('lit',FS_LIT);P('grid',FS_GRID);
   P('simInit',FS_SIMINIT);P('simU',FS_SIMU);P('simH',FS_SIMH);P('simRM',FS_SIMRM);P('foam',FS_FOAM);
   P('sprayStep',FS_SPRAY_STEP);P('spray',FS_SPRAY,VS_SPRAY);P('brk',FS_BRK);P('brkRow',FS_BRKROW);P('lip',FS_LIP,VS_LIP);P('fall',FS_FALL,VS_FALL);P('viewZ',FS_VIEW_Z);P('viewA',FS_VIEW_A);P('viewB',FS_VIEW_B);P('viewC',FS_VIEW_C);P('viewW',FS_VIEW_W);P('label',FS_LABEL);P('bdown',FS_BDOWN);P('bup',FS_BUP);P('tone',FS_TONE);P('mix',FS_MIX);P('final',FS_FINAL);P('taa',FS_TAA);P('people',FS_PEOPLE,VS_PEOPLE);
   P('snd',FS_SND);
+  if(PELICAN_MODE){P('pelican',FS_PELICAN,VS_PELICAN);P('pelicanShade',FS_PELICAN_SHADE);}
   if(REAL_COAST) P('terrainReal',FS_TERRAIN_REAL);
 }
 
@@ -124,7 +125,8 @@ const BOULDER_V=new URLSearchParams(location.search).get('boulders')==='1'?0:1;
    a rocky coast at once held the picture for a fifth of a second). */
 async function bakeTerrain(tex,type,seed,min,size,near,tiles,form=0,half=0,gentle=null,fall=null){
   const f=makeFBO(tex);
-  const TP=form>=3?PR.terrainMix:PR['terrain'+type];
+  const terrainName=({8:'islands',9:'pocket',10:'marsh'})[form] || (form>=3?'terrainMix':'terrain'+type);
+  const TP=PR[terrainName];
   const U={tNoise:noiseTex,uMin:min,uSize:size,uSeed:seed,uType:type,uForm:form,uHalf:half,uNear:near?1:0,uTexel:size[0]/tex.w,uFall:(fall=(Array.isArray(fall)?fall:[fall]).find(x=>x&&!x.far))?[fall.z,1,fall.x,fall.kind==='cascade'?1:0]:[0,0,0,0],...(form>=3?{uBoulderV:BOULDER_V}:{})};
   use(TP,U);
   gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.viewport(0,0,tex.w,tex.h);
@@ -178,11 +180,13 @@ function buildSwell(L){
   }
   L.swK=k;L.swA=a;
 }
+// The study tide is accelerated. Its period divides the swell clock's rebase period.
+function tideLevel(L){return L.tide?-L.tide.amplitude*Math.cos(2*Math.PI*(L.t%L.tide.period)/L.tide.period):0;}
 function simUniforms(L){
-  return {uDx:L.dx,uHmax:L.hmax,uTide:0,uT:L.t,uCells:[L.nx,L.nz],uDomMin:L.domMin,uSwK:L.swK,uSwA:L.swA,uSpongeN:44};
+  return {uDx:L.dx,uHmax:L.hmax,uTide:tideLevel(L),uT:L.t,uCells:[L.nx,L.nz],uDomMin:L.domMin,uSwK:L.swK,uSwA:L.swA,uSpongeN:44};
 }
 function setI2(P,name,v){ gl.useProgram(P.p); if(P.u[name]) gl.uniform2i(P.u[name].loc,v[0],v[1]); }
-function simVals(L,dt){ return {uFallFoot:fallFoot(L),uRockEta:L.type===2?1:0,uBreakD:Math.max(L.Hs*1.35,.5),uDx:L.dx,uDt:dt,uHmax:L.hmax,uTide:0,uT:L.t,uDomMin:L.domMin,uSwK:L.swK,uSwA:L.swA,uSpongeN:44}; }
+function simVals(L,dt){ return {uFallFoot:fallFoot(L),uRockEta:L.type===2?1:0,uBreakD:Math.max(L.Hs*1.35,.5),uDx:L.dx,uDt:dt,uHmax:L.hmax,uTide:tideLevel(L),uT:L.t,uDomMin:L.domMin,uSwK:L.swK,uSwA:L.swA,uSpongeN:44}; }
 function simPass(P,extra,L,dt,target){
   use(P,Object.assign(simVals(L,dt),extra)); setI2(P,'uCells',[L.nx,L.nz]);
   // use() leaves the program bound; textures are bound by this point.
@@ -443,7 +447,8 @@ async function buildLocation(L,progress,gentle=null){
   L.phase='waves';
   /* Spin up. Waves need about one crossing of the shoaling zone to develop. */
   const dt=Math.min(.033,.24*L.dx/Math.sqrt(9.81*L.hmax+1));
-  const total=L.spin||(TEST?26:26);
+  // Let the incoming tide reach both arms of the fork before the first drop.
+  const total=MARSH_FLOAT_MODE&&L.water==='marsh'?104:(L.spin||26);
   const steps=Math.ceil(total/dt); let done=0; let chunk=soft()?4:30;
   let last=performance.now();
   const tag='spin|'+L.nx+'x'+L.nz; let okN=0;
@@ -514,7 +519,8 @@ function coastShown(L){ L.shownAt=L.lastShown=performance.now(); }
 function coastEligible(){
   if(Q.has('fall')){ const f=LOCATIONS.filter(L=>L.fall); if(f.length) return f; }
   if(state.favOnly){ const names=new Set(loadFavs().map(F=>F.loc)), f=LOCATIONS.filter(L=>names.has(L.name)); if(f.length) return f; }
-  return LIVE.on?LOCATIONS.filter(L=>LIVE.locs?LIVE.locs.includes(L):L.form!==6):LOCATIONS;
+  const pool=COASTS.auto?LOCATIONS.filter(L=>!L.study):LOCATIONS;
+  return LIVE.on?pool.filter(L=>LIVE.locs?LIVE.locs.includes(L):L.form!==6):pool;
 }
 /* Which coast the next shot shows: one just built that hasn't been on screen yet, else any other built one. */
 function coastNext(prev){

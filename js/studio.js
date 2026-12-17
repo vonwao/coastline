@@ -48,7 +48,7 @@ if(STUDIO) (function(){
   /* ---- Reading and setting each lever on the shot on screen ---- */
   const cur=()=>state.cur;
   function lightEdit(S){ const Li=LIGHTS[S.lightKey]; return Li?._preset?{preset:Li._preset,over:Object.assign({},Li._over)}:{preset:S.lightKey,over:{}}; }
-  const FORMS=['high cliffs','low cliffs behind a platform','broad reef','crescent bay','broken coast','palm cove (granite)','alpine lake','real coast'];
+  const FORMS=['high cliffs','low cliffs behind a platform','broad reef','crescent bay','broken coast','palm cove (granite)','alpine lake','real coast','rocky island channel','volcanic pocket beach','tidal marsh creeks'];
   function getV(id){
     const S=cur(),L=S.L,[g,k]=id.split('.');
     if(id==='loc') return L.name;
@@ -65,7 +65,7 @@ if(STUDIO) (function(){
     if(id==='elements.cover') return S.opt?.cover||'coast';
     if(g==='elements') return S.opt?.[k]!==false;
     if(g==='sound') return S.sound?.[k]??1;
-    if(id==='fixed.form') return L.real?'real coast':L.type===0?'tropical shore':L.type===1?'sandy surf beach':FORMS[L.form||0];
+    if(id==='fixed.form') return L.real?'real coast':L.type===0?(L.form===1?'sheltered lagoon':'tropical shore'):L.type===1?(L.form===10?'tidal marsh creeks':'sandy surf beach'):FORMS[L.form||0];
     if(id==='fixed.seed') return L.seed;
     if(id==='fixed.dx') return `${L.dx} m cells, ${L.nx} × ${L.nz} (${Math.round(L.domSize[0])} × ${Math.round(L.domSize[1])} m)`;
     if(id==='fixed.hmax') return L.hmax+' m';
@@ -318,8 +318,11 @@ if(STUDIO) (function(){
       if(id===skip&&!all) continue;
       const c=ctl[id],v=getV(id);
       if(v!==undefined) c.set(v);
-      const off=(c.p.notFor&&c.p.notFor.includes(S.kind))||(id==='elements.spray'&&!S.L.sp)||(id==='elements.breakers'&&!S.L.brk);
-      if(c.el){ c.el.disabled=off; c.el.closest('.row')?.classList.toggle('off',off); }
+      const pathLocked=S.flight&&id.startsWith('camera.')&&!['camera.fov','camera.dur','camera.kind'].includes(id);
+      const off=pathLocked||(c.p.notFor&&c.p.notFor.includes(S.kind))||(id==='elements.spray'&&!S.L.sp)||(id==='elements.breakers'&&!S.L.brk);
+      if(c.el){ const row=c.el.closest('.row'); row?.classList.toggle('off',!!off);
+        for(const input of row?.querySelectorAll('input,select')||[]) input.disabled=!!off;
+        if(row) row.title=pathLocked?'The named flight supplies this part of the path. Choose a camera type to design a different shot.':''; }
     }
     nameI.value=S.recipeName||'';
     playB.textContent=S.hold?'Start camera':'Stop camera'; playB.classList.toggle('on',!!S.hold);

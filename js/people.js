@@ -247,13 +247,14 @@ const moversT=S=>(S.t||0)+(S.noise||0);
 /* Walkers and surfers who would come within PEOPLE_CLEAR metres of the camera at the same moment of the
    shot: left out of the whole shot (worked out again if the shot's path changes). */
 function moversSkip(S,P){
-  const sig=S.p0+'|'+S.p1+'|'+S.dur+'|'+S.noise+'|'+S.kind;
+  const sig=S.p0+'|'+S.p1+'|'+S.dur+'|'+S.noise+'|'+S.kind+(S.flying?'|'+Math.floor(S.t*2):'');
   if(P._skipSig===sig) return P._skip;
   const skip=new Set(), L=S.L, CLR=Q.has('peopleclear')?+Q.get('peopleclear'):PEOPLE_CLEAR;   // ?peopleclear=: for close-up checks only
   if(S.p0&&S.p1&&S.dur&&(P.walkers.length||P.surfers.length)){
-    const N=Math.max(20,Math.ceil(S.dur*2));
+    // A manual flight has no planned end or future path. Check the drone where it is now.
+    const N=S.flying?0:Math.max(20,Math.ceil(S.dur*2));
     for(let i=0;i<=N;i++){
-      const u=i/N, c=cameraFor(S,u,0,1).ro, T=u*S.dur+(S.noise||0);
+      const u=S.flying?0:i/N, c=S.flying?S.p0:cameraFor(S,u,0,1).ro, T=S.flying?moversT(S):u*S.dur+(S.noise||0);
       for(const w of P.walkers){ if(skip.has(w)) continue; const q=walkAt(L,w,T); if(Math.hypot(c[0]-q.x,c[1]-groundAt(L,q.x,q.z)-.9,c[2]-q.z)<CLR) skip.add(w); }
       for(const s of P.surfers){ if(skip.has(s)) continue; const q=surfAt(s,T); if(Math.hypot(c[0]-q.x,c[1],c[2]-q.z)<CLR) skip.add(s); }
     }
@@ -370,7 +371,7 @@ function buildPeopleModels(){
     gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4,4,gl.FLOAT,false,48,16); gl.vertexAttribDivisor(4,1);
     gl.enableVertexAttribArray(5); gl.vertexAttribPointer(5,4,gl.FLOAT,false,48,32); gl.vertexAttribDivisor(5,1);
     gl.bindVertexArray(emptyVAO);
-    return {vao,ib,nV:a.length/7}; };
+    return {vao,vb,ib,nV:a.length/7}; };
   /* An ellipsoid with smooth normals, optionally turned about the vertical (yaw) and tipped (pitch, about z). */
   const ell=(v,c,r,m,pitch=0,seg=10,rings=6)=>{
     const cp=Math.cos(pitch),sp=Math.sin(pitch);

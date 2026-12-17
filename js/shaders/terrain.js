@@ -80,6 +80,17 @@ float headHills(vec2 q,float d,float hk){
    - on some stretches the waves have built a berm, a flat top with a low rounded crest;
    - cusps come and go, and their spacing varies. */
 const BEACH_PROF=`
+/* A shallow, discontinuous bar behind the outer break. Its gaps carry the backwash
+   through deeper water while the adjacent shoals steepen the incoming swell. */
+float innerBar(vec2 q,float d){
+  float meander=bn(vec2(q.y/160.,uSeed+17.));
+  float across=d-37.-22.*(meander-.5);
+  float channel=smoothstep(.46,.65,bn(vec2((q.y+.22*d)/68.,uSeed+2.7)));
+  float crest=exp(-across*across/135.);
+  float gutter=exp(-across*across/620.);
+  return smoothstep(6.,20.,d)*(1.05*crest*(1.-channel)-.88*gutter*channel);
+}
+
 float smin(float a,float b,float k){ float h=clamp(.5+.5*(b-a)/k,0.,1.); return mix(b,a,h)-k*h*(1.-h); }
 float cuspPhase(float y){ return y*2.*PI/27.+9.*bn(vec2(y/380.,uSeed+11.))+4.*bn(vec2(y/70.,1.3)); }
 float cuspK(float y){ return smoothstep(.45,.62,bn(vec2(y/310.,uSeed+12.))); }
@@ -104,7 +115,17 @@ float beachProf(float d,float y,float H,float Ls,float cuspA){
   h+=cuspA*cuspK(y)*sin(cuspPhase(y))*exp(-pow(d/(L*.42),2.));
   return h;
 }`;
-const FS_TERRAIN=HEAD+NOISE+BEACH_PATH_GLSL+`
+// Valley cuts across the strike; sediment masks the individual beds beside it.
+const REEF_BREAKS=`
+vec3 reefBreaks(vec2 p,float d,float centre,float noiseK){
+  float z=p.y-centre;
+  float line=z-.46*(d-42.)-8.*sin(d/25.)-9.*(noiseK-.5);
+  float joint=exp(-pow(line/(4.5+2.2*noiseK),2.));
+  float pool=exp(-pow((d-48.)/27.,2.)-pow((line+9.)/17.,2.));
+  float rubble=exp(-pow((d-60.)/45.,2.)-pow((line-29.)/24.,2.));
+  return vec3(joint,pool,rubble)*smoothstep(-3.,10.,d)*(1.-smoothstep(115.,164.,d));
+}`;
+const FS_TERRAIN=HEAD+NOISE+BEACH_PATH_GLSL+REEF_BREAKS+`
 in vec2 vUV; layout(location=0) out vec4 o; uniform vec2 uMin,uSize; uniform float uSeed,uNear,uTexel,uHalf; uniform int uType,uForm;
 /* A coast's waterfall (fall in js/scenes.js; drawn by fallAt in js/shaders/view.js): where along the coast
    its stream runs (x), whether there is one (y), and about where the cliff's lip is (z). The stream runs
@@ -135,6 +156,23 @@ vec4 tropical(vec2 p){
     float sg=fine(wp/34.,4,6);
     patchy=smoothstep(.535,.625,sg)*smoothstep(55.,120.,d)*(1.-smoothstep(390.,520.,d));
     h+=patchy*.3*fbm(q/2.2,3);
+    if(uForm==1){
+      // Two reef arms enclose a sand basin. The cut runs obliquely out to sea.
+      float y=p.y, bend=cos((y-20.)/245.);
+      float axis=116.+48.*bend+17.*sin(y/93.)+13.*(sg-.5)
+                 -74.*smoothstep(120.,300.,y)+12.*sin(y/41.);
+      float width=16.+9.*bend+19.*fbm(vec2(y/65.,uSeed+8.),3);
+      float crest=exp(-pow((d-axis)/width,2.));
+      float pass=1.-smoothstep(10.,43.,abs(y-26.-.32*(d-150.)+7.*sin(d/27.)));
+      float ends=1.-smoothstep(250.,430.,abs(y+12.));
+      float arms=crest*ends*(1.-pass);
+      float basin=smoothstep(18.,62.,d)*(1.-smoothstep(axis-45.,axis-10.,d))*ends;
+      h-=basin*1.35+pass*ends*1.1*smoothstep(40.,86.,d);
+      float top=-.22+2.6*(sg-.5)+.53*(fbm(q/5.,3)-.5)
+                +.48*sin(y/27.)-.6*exp(-pow((y+104.)/13.,2.));
+      h=mix(h,top,arms);
+      patchy=max(patchy,smoothstep(.12,.78,arms)*(.52+.45*sg));
+    }
   } else {
     h=beachProf(d,p.y,1.7,15.,0.);
     h+=(fine(q/28.,3,5)-.5)*1.1*smoothstep(-12.,-40.,d);
@@ -169,6 +207,7 @@ vec4 surf(vec2 p){
     deep-=.55*exp(-pow((d-235.)/70.,2.))*fbm(vec2(yw/320.,2.),2)*2.;
     deep+=4.5*smoothstep(350.,900.,d);
     h=-deep+(fbm(q/21.,4)-.5)*.3*smoothstep(4.,40.,d);
+    h+=innerBar(q,d);
     h+=.11*cuspA*sin(cuspPh)*exp(-pow(d/11.,2.));
   } else {
     h=beachProf(d,yw,2.3,19.,.15);
@@ -230,6 +269,12 @@ vec4 rockyRaw(vec2 p){
     Pw*=1.-.85*plg;
     float pk=smoothstep(0.,Pw,d);
     float plat=mix(form==0?mix(.55,-2.2,plg):.25,form==0?-1.25-1.4*plg:-1.6,pk)+ledge*(1.-.7*plg)-chan*(1.2+2.4*pk);
+    if(form==2){
+      vec3 cut=max(reefBreaks(p,d,-46.,fbm(q/33.,3)),reefBreaks(p,d,174.,fbm(q/33.,3)));
+      float burial=max(cut.y,cut.z);
+      plat=mix(plat,mix(.25,-1.6,pk)+.32*(fbm(q/6.,3)-.5),burial);
+      plat-=2.1*cut.x+2.4*cut.y;
+    }
     float off=smoothstep(Pw*.82,Pw*1.1+26.,d);
     float past=max(d-Pw*.82,0.);
     h=mix(plat,-min(2.4+.20*past+.9*sqrt(past),32.),off);
@@ -340,7 +385,7 @@ void main(){
    took 27 s, most of the startup; apart, the three compile side by side in about 5 s. */
 const FS_TERRAIN_KINDS=['tropical','surf','rocky'].map(f=>FS_TERRAIN.replace('TERRAIN_KIND',f));
 
-const FS_TERRAIN_MIX=HEAD+NOISE+BEACH_PATH_GLSL+`
+const FS_TERRAIN_MIX=HEAD+NOISE+BEACH_PATH_GLSL+REEF_BREAKS+`
 in vec2 vUV; layout(location=0) out vec4 o; uniform vec2 uMin,uSize; uniform float uSeed,uNear,uTexel,uHalf; uniform int uForm; uniform sampler2D tNoise;
 /* uBoulderV: 1, Palm cove's reshaped boulders (the default since 8 November); 0, the old smooth domes
    (?boulders=1). */
@@ -436,6 +481,9 @@ vec4 mixedCoast(vec2 p){
   if(uForm==3){
     float t=y/300.,at=abs(t);
     coast=-175.*exp(-t*t)+70.*exp(-pow((at-1.25)/.38,2.))+22.*(fa(vec2(y/90.,uSeed))-.5);
+    // A projecting nose, a narrow inlet and a shorter shoulder on the southern point.
+    float nose=(y+394.)/24., inlet=(y+362.)/13., shoulder=(y+335.)/30.;
+    coast+=13.*exp(-nose*nose)-18.*exp(-inlet*inlet)+7.*exp(-shoulder*shoulder);
     rk=smoothstep(.78,1.08,at+(nB-.5)*.55);
   } else if(uForm==4){
     coast=150.*(fa(vec2(y/240.,uSeed))-.5)+70.*(fa(vec2(y/70.,uSeed+3.))-.5);
@@ -469,9 +517,17 @@ vec4 mixedCoast(vec2 p){
     float deepB=uForm==5?.016*d+.055*pow(d,.72)+10.*smoothstep(300.,700.,d):.032*d+.075*pow(d,.67)+4.5*smoothstep(350.,900.,d);
     if(uForm!=5) deepB-=1.15*smoothstep(.30,.56,fa(vec2(y/210.,3.1)))*exp(-pow((d-88.-50.*(fa(vec2(y/270.,7.))-.5))/34.,2.));
     float hB=-deepB+(fa(q/21.)-.5)*.3*smoothstep(4.,40.,d)+.11*cuspA*sin(cuspPh)*exp(-pow(d/11.,2.));
+    if(uForm==3||uForm==4) hB+=innerBar(q,d);
     float Pw=70.*(.55+.9*fa(q/190.)),pk=smoothstep(0.,Pw,d);
     float plat=mix(.25,-1.6,pk)+ledge-chan*(1.2+2.4*pk);
-    float past=max(d-Pw*.82,0.);
+    if(uForm==3){
+      vec3 cut=reefBreaks(p,d,-360.,fa(q/33.));
+      plat=mix(plat,mix(.25,-1.6,pk)+.36*(fa(q/5.)-.5),max(cut.y,cut.z));
+      plat-=1.4*cut.x+1.9*cut.y;
+      float tip=(y+375.)/55., reach=exp(-tip*tip);
+      float groove=(d-.19*(y+375.)-21.-5.*nB)/5.;
+      plat+=reach*(.7*scarp-1.8*exp(-groove*groove))*smoothstep(0.,7.,d);
+    }
     float hR=mix(plat,min(hB,-1.)-.5,smoothstep(Pw*.82,Pw*1.1+26.,d));
     rk*=1.-smoothstep(Pw*1.1,Pw*1.1+70.,d);
     /* Palm cove has no rock platform: its boulders stand straight on the sand of the seabed. */
@@ -489,6 +545,11 @@ vec4 mixedCoast(vec2 p){
     float W=C*(.55+.75*fa(q/40.))+2.,prof=smoothstep(0.,W,-d);
     /* Palm cove's point is a low, rounded rise; its boulders, added below, give it its shape. */
     float hC=uForm==5?.55+C*.5*pow(prof,.8):.55+ledge*(1.-prof)+C*pow(prof,.82)+prof*prof*4.*ra(q/43.);
+    if(uForm==3){
+      float tip=(y+389.)/32., cleft=(y+359.+.18*d)/16.;
+      float spur=(8.*exp(-tip*tip)-11.*exp(-cleft*cleft))*prof;
+      hC+=spur*(1.-smoothstep(44.,116.,-d));
+    }
     float vC=smoothstep(W+5.,W+24.,-d+12.*(fa(q/31.)-.5))*(.42+.92*fa(q/23.));
     /* At Palm cove only the main point rises; small rocky patches on the beach are boulders on flat sand. */
     h=mix(hB,hC,uForm==5?smoothstep(.85,1.,rk):rk); veg=mix(vB,vC,rk);

@@ -2,6 +2,29 @@
 /* ---------------------------------------------------------------- Startup ----------- */
 const fill=document.getElementById('fill'), msg=document.getElementById('msg');
 function bar(p,m){ fill.style.width=(p*100).toFixed(1)+'%'; if(m) msg.textContent=m; }
+/* A linked program can still stall on its first draw. Run the opening view through the
+   actual framebuffers, vegetation, smoothing and presentation while the cover is up. */
+async function prepareOpening(S){
+  bar(.99,'Preparing the first view');
+  await nextFrame();
+  for(let i=0;i<2;i++){
+    stepFFT(simTime); advanceSim(S.L,1/60); simTime+=1/60;
+    const slot=taaBegin(S);
+    renderView(S,0,RT.ldrA.f); taaResolve(slot,S,RT.ldrA);
+    presentShot(shotTex(S,RT.ldrA));
+    const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+    if(!fence) throw new Error('Graphics context interrupted while preparing the first view');
+    try {
+      gl.flush();
+      let status;
+      do {
+        await nextFrame();
+        status=gl.clientWaitSync(fence,0,0);
+      } while(status===gl.TIMEOUT_EXPIRED);
+      if(status===gl.WAIT_FAILED) throw new Error('Graphics context interrupted while preparing the first view');
+    } finally { gl.deleteSync(fence); }
+  }
+}
 async function main(){
   /* Starting again after a graphics reset: as it was (gl.js). */
   if(RESUME){ CALM=RESUME.calm; state.favOnly=RESUME.favOnly; }
@@ -65,11 +88,13 @@ async function main(){
   /* The slideshow starts with one coast and builds the others as they're needed (COASTS in js/world.js).
      Tools, the studio and anything that names its coasts build them all now. */
   const lazy=!only&&!TEST&&!STUDIO&&!Q.has('allcoasts')&&LOCATIONS.length>COAST_KEEP;
-  const list=only?only.split(',').map(i=>LOCATIONS[+i]):lazy?[pick(coastEligible())]:LOCATIONS;
+  const flight=openingFlight();
+  const list=flight?[LOCATIONS.find(L=>L.name===FLIGHTS[flight].coast)]:only?only.split(',').map(i=>LOCATIONS[+i]):lazy?[pick(coastEligible())]:LOCATIONS;
   COASTS.auto=lazy;
   for(let i=0;i<list.length;i++){
     const L=list[i];
     const base=.26+.74*i/list.length, span=.74/list.length;
+    if(PELICAN_MODE&&L.name===PELICAN_STUDY.loc)applyWaves(L,PELICAN_STUDY.waves,[],true);
     bar(base,'Starting the sea: '+L.name.toLowerCase());
     await buildLocation(L,p=>{ bar(base+span*p); seen(); });
   }
@@ -80,7 +105,8 @@ async function main(){
   const first=pick(firsts.length?firsts:list), lk=LIVE.on?LIVE.key:undefined;
   /* A ready-made scene (?preset=, js/presets.js) or a recipe (?recipe=, or the studio's last scene) comes
      first, if there is one (js/recipe.js). Its plants are baked while the view shader may still compile. */
-  const S=reelFirst()||presetFirst()||recipeFirst()||(FALL_ONLY&&first.falls&&first.falls.length?makeFallShot(first,pick(first.lights.filter(k=>k!=='storm')),CALM):null)||(CALM?makeCalmShot(first,lk):makeShot(first,lk)); bakeLit(S.L,S.lightKey); S.t=0;
+  const S=(flight&&flightShot(flight,first,LIGHTS[FORCE_LIGHT]?FORCE_LIGHT:null))||reelFirst()||presetFirst()||recipeFirst()||(FALL_ONLY&&first.falls&&first.falls.length?makeFallShot(first,pick(first.lights.filter(k=>k!=='storm')),CALM):null)||(CALM?makeCalmShot(first,lk):makeShot(first,lk)); bakeLit(S.L,S.lightKey); S.t=0;
+  S.continuous=!!flight;
   bar(.99,'Growing the plants');
   await vegBake(vegOf(S)); vegRefresh(S);
   /* The view shader may still be compiling. Say so, with the time it took last time (kept in this browser),
@@ -98,9 +124,11 @@ async function main(){
   }
   seen();
   later.forEach(finalizeProgram);
-  try{ localStorage.setItem('coastline-view-ms',Math.round(performance.now()-t0)); }catch(e){}
   rhythmCut(S,true);
-  state.cur=S; coastShown(S.L); state.last=performance.now();
+  state.cur=S; coastShown(S.L);
+  if(!TEST) await prepareOpening(S);
+  try{ localStorage.setItem('coastline-view-ms',Math.round(performance.now()-t0)); }catch(e){}
+  state.last=performance.now();
   document.getElementById('load').style.opacity=0;
   setTimeout(()=>document.getElementById('load').remove(),600);
   if(!CALM&&!REEL_LIVE.on){ const hint=document.getElementById('hint'); hint.style.opacity=.55; setTimeout(()=>hint.style.opacity=0,6000); }
@@ -109,6 +137,10 @@ async function main(){
      only night scenes opening the page, because it was night at a beach he had once picked. */
   if(LIVE.on&&!REEL_LIVE.on&&!window.IN_WALLPAPER) setTimeout(()=>toast(`Following ${LIVE.name||'a real beach'}: its sea and sky as they are now. B to change, or see the Menu`,8000),1200);
   try{ sessionStorage.removeItem('coastline-resume'); }catch(e){}
+  if(S.pelicans){
+    document.title='Pelican Pass · Coastline';
+    canvas.setAttribute('aria-label','Pelican Pass. Click a bird to follow it, or press Enter to follow the leader.');
+  }
   window.COAST.compileMs=tCompile; window.COAST.loadMs=performance.now()-t0; window.COAST.ready=true;
   requestAnimationFrame(frame);
 }

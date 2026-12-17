@@ -190,7 +190,7 @@ precision highp float; precision highp int; precision highp sampler2D;
 #define PI 3.14159265359
 `+PLANT_GLSL+PLANT_TINT+`
 uniform ivec2 uOrigin; uniform int uGrid; uniform vec2 uJit;
-uniform vec3 uRo,uR,uU,uF,uSun,uRef,uSunE; uniform float uTan,uAspect,uDA,uDB,uMaxD,uMeshD,uTime,uFogB,uCloudShade,uCloudT,uFreeView;
+uniform vec3 uRo,uR,uU,uF,uSun,uRef,uSunE; uniform float uTan,uAspect,uDA,uDB,uMaxD,uMeshD,uTime,uFogB,uCloudShade,uCloudT,uFreeView,uSolidHorizon;
 uniform vec2 uModel[11];
 uniform sampler2D tEnv;
 `+CLOUD_SHADOW+`
@@ -215,7 +215,9 @@ void main(){
   if(!plantGrows(ip,wp,ground,scale,model,yaw,tint,lit)){ cull(); return; }
   vec2 info=uModel[model];
   float fade=1.-smoothstep(uMaxD*.8,uMaxD,dist);
-  vFade=fade;
+  // Keep distant island crowns coherent against bright sky as their projected area decreases.
+  float crownScale=uSolidHorizon>.5?sqrt(fade):1.;
+  vFade=uSolidHorizon>.5?1.:fade;
   if(uMeshD>0.){ vHand=smoothstep(uMeshD*.8,uMeshD,dist); fade*=vHand; }
   float rad=info.x*scale;
   vec3 vary=plantVary(wp);
@@ -237,6 +239,7 @@ void main(){
   /* Wider or squatter as the model is (plantVary); seen from above, the card's height is also width. */
   float cuK=mix(vary.y,vary.x,abs(F.y));
   vec3 pos=C+(cr*(corner.x-.5)*vary.x+cu*(corner.y-.5)*cuK)*rad*2.-F*rad*.32;
+  pos=mix(vec3(wp.x,ground,wp.y),pos,crownScale);
   float sway=sin(uTime*(model<2?1.1:.75)+yaw*6.4+wp.x*.03)*corner.y*corner.y;
   pos+=cr*sway*rad*.012*fade;
   /* A mat lies on the sand, so its card does too: the view from above (row 4, first turn), laid flat and

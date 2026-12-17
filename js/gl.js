@@ -12,6 +12,8 @@
    ===================================================================================== */
 
 const Q = new URLSearchParams(location.search);
+const MARSH_FLOAT_MODE=Q.get('study')==='marsh-floats'&&!Q.has('recipe');
+const PELICAN_MODE=Q.get('study')==='pelican-pass'&&!Q.has('recipe');
 const TEST = Q.has('test');
 const HQ = Q.has('hq'); /* Higher detail settings, for pre-rendering */
 /* ?seed=N makes the sea repeatable, so two renders can be compared wave for wave. */
