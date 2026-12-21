@@ -43,11 +43,13 @@ void main(){
 // Project each visible water pixel into the same sun plane as the animated
 // mesh. The receiver's actual elevation comes from the ray-marched G-buffer.
 const FS_PELICAN_SHADE=HEAD+`
-in vec2 vUV;out vec4 o;uniform sampler2D tSurface,tMask;
+in vec2 vUV;out vec4 o;uniform sampler2D tMask;uniform highp usampler2D tSurface;
 uniform vec3 uRo,uR,uU,uF,uSun;uniform vec2 uMapCenter,uJit;
 uniform float uTan,uAspect,uMapSize;
 void main(){
-  vec4 s=texelFetch(tSurface,ivec2(gl_FragCoord.xy),0);
+  /* Stage A's packed picture (packA, js/shaders/view.js): the distance along the ray and the water's share. */
+  uvec4 a=texelFetch(tSurface,ivec2(gl_FragCoord.xy),0);
+  vec4 s=vec4(0.,0.,uintBitsToFloat(a.x),float(a.w>>24)/255.);
   if(s.z<=0.||s.w<.01)discard;
   vec2 ndc=vUV*2.-1.+uJit;
   vec3 ray=normalize(uF+uR*ndc.x*uTan*uAspect+uU*ndc.y*uTan);

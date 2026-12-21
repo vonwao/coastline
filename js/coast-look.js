@@ -12,18 +12,10 @@ const coastLandmark=(()=>{
     const box=surface.getBoundingClientRect(),x=(clientX-box.left)/box.width,y=1-(clientY-box.top)/box.height;
     if(owner.pelicans)return pelicanPass.pick(clientX,clientY,box,keyboard);
     const col=Math.max(0,Math.min(RT.w-1,Math.floor(x*RT.w))),row=Math.max(0,Math.min(RT.h-1,Math.floor(y*RT.h)));
-    const data=new Float32Array(4),previous=gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER,RT.g.a);
-    const attachment=gl.getParameter(gl.READ_BUFFER);
-    try{
-      gl.readBuffer(gl.COLOR_ATTACHMENT1);
-      gl.readPixels(col,row,1,1,gl.RGBA,gl.FLOAT,data);
-    }finally{
-      gl.readBuffer(attachment);gl.bindFramebuffer(gl.READ_FRAMEBUFFER,previous);
-    }
+    const [distance,water]=readSurface(col,row,1,1);
     const direction=LandmarkLook.ray(shown.F,shown.R,shown.Up,(2*col+1)/RT.w-1+jitter[0],(2*row+1)/RT.h-1+jitter[1],shown.tan,RT.w/RT.h);
     const shot=owner;
-    return {point:data[2]>0?shown.ro.map((v,i)=>v+direction[i]*data[2]):null,water:data[3],current:()=>state.cur===shot};
+    return {point:distance>0?shown.ro.map((v,i)=>v+direction[i]*distance):null,water,current:()=>state.cur===shot};
   }
   const controls=landmarkControls([canvas],{pick,available,look,deferDouble:true,onSelect:marshFloats?.drop});
   return {

@@ -8,7 +8,7 @@ function allocRT(w,h){
   const mk=(fmt)=>{ const t=makeTex(w,h,{fmt}); return {t,f:makeFBO(t)}; };
   if(RT.depth) gl.deleteTexture(RT.depth);
   if(RT.z){ gl.deleteTexture(RT.z.t); gl.deleteFramebuffer(RT.z.f); }
-  if(RT.g){ for(const t of RT.g.t) gl.deleteTexture(t); gl.deleteFramebuffer(RT.g.a); gl.deleteFramebuffer(RT.g.b); }
+  if(RT.g){ for(const t of RT.g.t) gl.deleteTexture(t); gl.deleteFramebuffer(RT.g.a); gl.deleteFramebuffer(RT.g.b); gl.deleteFramebuffer(RT.g.l); }
   if(RT.taa) for(const s of RT.taa) for(let i=0;i<2;i++){ gl.deleteTexture(s.t[i]); gl.deleteFramebuffer(s.f[i]); }
   /* The depth buffer is a texture, so the smoothing over time (taaResolve in frame.js) can read how far
      away each pixel is, and find where it was on the screen a frame ago. */
@@ -21,11 +21,11 @@ function allocRT(w,h){
      sky pixels. Half size costs a quarter as much; the smoothing over time recovers most of the detail. */
   const ct=makeTex(Math.max(2,w>>1),Math.max(2,h>>1));
   /* g: what the stages of the view hand on to each other (FS_VIEW_A to FS_VIEW_W in js/shaders/view.js).
-     Stage A draws into a0 and a1, stage B into b0 and b1; both also write the depth buffer. a1 holds the
-     distance along the view ray, which half floats would round to half a metre a kilometre away, so it
-     is kept in full floats. They are read pixel for pixel, never smoothed. */
-  const gt=['RGBA16F','RGBA32F','RGBA16F','RGBA16F'].map(fmt=>makeTex(w,h,{fmt,filter:'nearest'}));
-  const g={t:gt,a0:gt[0],a1:gt[1],b0:gt[2],b1:gt[3],a:makeFBO(gt[0],gt[1]),b:makeFBO(gt[2],gt[3])};
+     Stage A draws into ga, L (the litter) into gL, stage B into gb, one picture each of four whole numbers with the values packed
+     in (packA and packB there; why one picture, not two: TECHLOG 87); both also write the depth buffer.
+     They are read pixel for pixel, never smoothed. */
+  const gt=[0,1,2].map(()=>makeTex(w,h,{fmt:'RGBA32UI',filter:'nearest'}));
+  const g={t:gt,ga:gt[0],gb:gt[1],gL:gt[2],a:makeFBO(gt[0]),b:makeFBO(gt[1]),l:makeFBO(gt[2])};
   for(const f of [g.a,g.b]){ gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,depth,0); }
   /* z: the quarter-size first pass of the march (FS_VIEW_Z): a distance for each block of 4 x 4 pixels. */
   const zw=Math.ceil(w/4),zh=Math.ceil(h/4),zt=makeTex(zw,zh,{fmt:'RGBA32F',filter:'nearest'});
@@ -42,4 +42,16 @@ function resizeCanvas(){
      pixels are drawn is set by the rhythm (js/rhythm.js), not by this. */
   const lim=+(Q.get('maxw')||3840); if(cw>lim){ ch=Math.round(ch*lim/cw); cw=lim; }
   if(canvas.width!==cw||canvas.height!==ch){ canvas.width=cw; canvas.height=ch; }
+}
+
+/* The distance along the view ray, and the water's share, at a block of pixels of the last picture drawn:
+   from stage A's packed picture (packA in js/shaders/view.js). Two numbers a pixel, in rows from the bottom. */
+function readSurface(x,y,w,h){
+  const u=new Uint32Array(w*h*4),bits=new Float32Array(u.buffer),out=new Float32Array(w*h*2);
+  const prev=gl.getParameter(gl.READ_FRAMEBUFFER_BINDING);
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER,RT.g.a);
+  try{ gl.readPixels(x,y,w,h,gl.RGBA_INTEGER,gl.UNSIGNED_INT,u); }
+  finally{ gl.bindFramebuffer(gl.READ_FRAMEBUFFER,prev); }
+  for(let i=0;i<w*h;i++){ out[2*i]=bits[4*i]; out[2*i+1]=(u[4*i+3]>>>24)/255; }
+  return out;
 }

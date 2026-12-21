@@ -295,15 +295,19 @@ function renderHDR(S,u,live=false){
     uSun:Li.sun,uSunE:Li.sunE,uSigA:W.sigA,uSigS:W.sigS,uSed:W.sed,uSandA:W.sandA,uSandB:W.sandB,uSandPatch:W.sandPatch,uType:L.type,uFlora:flora,uGreenD:greenD,uPlantCover:cover,uMixed:L.water?1:0,uRockAng:rockAngle(L),uGranite:L.rock==='granite'?1:0,uAland:L.form===8?1:0,uMarsh:L.form===10?1:0,uBasalt:L.rock==='basalt'?1:0,uRockTone:L.rockTone||[1,1,1],uSnow:L.snow||0,uFarLod:L.farLod??4,uSlopeK:L.slopeK||1.6,uFarStep:L.farStep||.22,uFish:Q.has('nofish')||S.opt?.fish===false?0:L.fish??((L.kind==='tropical'||L.water==='tropical')?1:.35),
     uSwK:L.swK,uSwA:L.swA,uWA:fA,uWB:fB,uFogB:fogOf(S,Li),uCloudShade:Li.cloudShade,uSunVis:Li.sunVis??1,uCloudT:S.t||0,uCldCover:Li.cover??.4,uCldSeed:Li.seed??0,uDA:dA,uDB:dB,uCardD:cardD,uCardS:cardD>0?SHRUB_RANGE:0,uShrubM:[plantInfo[12],plantInfo[13],plantInfo[14],plantInfo[15]],
     tExtra:LABEL?L.s[0]:clouds?RT.cloud.t:Li.envC,uCloudPx:clouds?1:0,uLabel:LABEL,uStars:Li.stars||0,uMoonSun:Li.moonSun||[0,-1,0],uMoonLit:Li.moonLit||0,uMoonK:Li.moonK||0,...(LABEL?PEOPLE_OFF:peopleUniforms(S,cam)),...vegUniforms(),
-    ...fallUniforms(L),tGA0:RT.g.a0,tGA1:RT.g.a1,tGB0:RT.g.b0,tGB1:RT.g.b1,tZ:RT.z.t,uConeK:4,uPre:PREMARCH&&!LABEL?1:0};
+    ...fallUniforms(L),tGA:RT.g.ga,tGB:RT.g.gb,tZ:RT.z.t,uConeK:4,uPre:PREMARCH&&!LABEL?1:0};
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.ALWAYS); gl.depthMask(true);
   /* Answer images show the ground and water only: plants and spray are left out. */
   if(LABEL){ use(PR.label,U); drawTo(RT.hdrA.f); gl.disable(gl.DEPTH_TEST); return; }
-  /* The view, in four stages (js/shaders/view.js, at its end): A finds the surface and starts the ground,
-     B adds driftwood, ripples and rock, C lights the ground and draws the sky, W lays the water, foam and
-     haze over it. A and B write the depth buffer; all are given the same values (each uses what it needs). */
+  /* The view, in stages (js/shaders/view.js, at its end): A finds the surface and starts the ground, L adds
+     the litter under the plants, B adds driftwood, ripples and rock, C lights the ground and draws the sky,
+     W lays the water, foam and haze over it. A and B write the depth buffer; all are given the same values (each uses what it needs). */
   if(PREMARCH){ gl.disable(gl.DEPTH_TEST); use(PR.viewZ,U); drawTo(RT.z.f,RT.z.w,RT.z.h); gl.enable(gl.DEPTH_TEST); }
   use(PR.viewA,U); drawTo(RT.g.a);
+  /* L adds the litter into a picture of its own (it can't write the one it reads); the later stages read
+     that one in A's place. It leaves the depth buffer as A wrote it. */
+  gl.disable(gl.DEPTH_TEST); use(PR.viewL,U); drawTo(RT.g.l); gl.enable(gl.DEPTH_TEST);
+  U.tGA=RT.g.gL;
   use(PR.viewB,U); drawTo(RT.g.b);
   gl.disable(gl.DEPTH_TEST);
   use(PR.viewC,U); drawTo(RT.hdrA.f);

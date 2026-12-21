@@ -111,7 +111,7 @@ const pelicanPass=(()=>{
     gl.disable(gl.DEPTH_TEST);gl.bindFramebuffer(gl.FRAMEBUFFER,g.fb);gl.viewport(0,0,512,512);
     gl.clearBufferfv(gl.COLOR,0,new Float32Array(4));models(1);
     gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.ZERO,gl.SRC_COLOR,gl.ZERO,gl.ONE);
-    use(PR.pelicanShade,{...U,tSurface:RT.g.a1,tMask:g.mask});drawTo(RT.hdrA.f);
+    use(PR.pelicanShade,{...U,tSurface:RT.g.ga,tMask:g.mask});drawTo(RT.hdrA.f);
     gl.disable(gl.BLEND);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);models(0);
     shown={cam,asp,shot:S};
   }

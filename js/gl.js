@@ -55,7 +55,7 @@ gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.disable(gl.BLEND);
 function makeTex(w,h,opt={}){
   const {fmt='RGBA16F',filter='linear',wrap='clamp',mips=false,data=null}=opt;
   const F={RGBA8:[gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE],RGBA16F:[gl.RGBA16F,gl.RGBA,gl.HALF_FLOAT],
-           RGBA32F:[gl.RGBA32F,gl.RGBA,gl.FLOAT],RG8:[gl.RG8,gl.RG,gl.UNSIGNED_BYTE]}[fmt];
+           RGBA32F:[gl.RGBA32F,gl.RGBA,gl.FLOAT],RGBA32UI:[gl.RGBA32UI,gl.RGBA_INTEGER,gl.UNSIGNED_INT],RG8:[gl.RG8,gl.RG,gl.UNSIGNED_BYTE]}[fmt];
   const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t);
   const levels=mips?Math.floor(Math.log2(Math.max(w,h)))+1:1;
   gl.texStorage2D(gl.TEXTURE_2D,levels,F[0],w,h);
@@ -117,7 +117,7 @@ function use(P,vals){
       case gl.FLOAT_VEC3: gl.uniform3fv(L,v); break;
       case gl.FLOAT_VEC4: gl.uniform4fv(L,v); break;
       case gl.INT: case gl.BOOL: gl.uniform1i(L,v); break;
-      case gl.SAMPLER_2D: gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(gl.TEXTURE_2D,v); gl.uniform1i(L,unit); unit++; break;
+      case gl.SAMPLER_2D: case gl.UNSIGNED_INT_SAMPLER_2D: gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(gl.TEXTURE_2D,v); gl.uniform1i(L,unit); unit++; break;
       case gl.SAMPLER_2D_ARRAY: gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(gl.TEXTURE_2D_ARRAY,v); gl.uniform1i(L,unit); unit++; break;
       case gl.SAMPLER_3D: gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(gl.TEXTURE_3D,v); gl.uniform1i(L,unit); unit++; break;
     }

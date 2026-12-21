@@ -18,12 +18,27 @@ function timeRebase(L){ if(L.t>SIM_P) L.t%=SIM_P; }
 function buildPrograms(){
   const P=(n,f,v)=>PR[n]=makeProgram(n,f,v);
   P('noise',FS_NOISE);P('noise3',FS_NOISE3);P('clouds',FS_CLOUDS);P('lace',FS_LACE);P('crown',FS_CROWN);P('rockH',FS_ROCKH);P('rockN',FS_ROCKN);P('plantBake',FS_PLANT_BAKE,VS_PLANT_BAKE);P('plantList',FS_PLANT_LIST);P('mesh',FS_MESH,VS_MESH);P('cards',FS_CARDS,VS_CARDS);P('spec',FS_SPEC);P('fft',FS_FFT);P('copy',FS_COPY);
-  P('caus',FS_CAUS,VS_CAUS);P('sky',FS_SKY);FS_TERRAIN_KINDS.forEach((f,i)=>P('terrain'+i,f));P('terrainMix',FS_TERRAIN_MIX);P('islands',FS_TERRAIN_ISLANDS);P('pocket',FS_TERRAIN_POCKET);P('marsh',FS_TERRAIN_MARSH);P('lit',FS_LIT);P('grid',FS_GRID);
+  P('caus',FS_CAUS,VS_CAUS);P('sky',FS_SKY);P('lit',FS_LIT);P('grid',FS_GRID);
   P('simInit',FS_SIMINIT);P('simU',FS_SIMU);P('simH',FS_SIMH);P('simRM',FS_SIMRM);P('foam',FS_FOAM);
-  P('sprayStep',FS_SPRAY_STEP);P('spray',FS_SPRAY,VS_SPRAY);P('brk',FS_BRK);P('brkRow',FS_BRKROW);P('lip',FS_LIP,VS_LIP);P('fall',FS_FALL,VS_FALL);P('viewZ',FS_VIEW_Z);P('viewA',FS_VIEW_A);P('viewB',FS_VIEW_B);P('viewC',FS_VIEW_C);P('viewW',FS_VIEW_W);P('label',FS_LABEL);P('bdown',FS_BDOWN);P('bup',FS_BUP);P('tone',FS_TONE);P('mix',FS_MIX);P('final',FS_FINAL);P('taa',FS_TAA);P('people',FS_PEOPLE,VS_PEOPLE);
+  P('sprayStep',FS_SPRAY_STEP);P('spray',FS_SPRAY,VS_SPRAY);P('brk',FS_BRK);P('brkRow',FS_BRKROW);P('lip',FS_LIP,VS_LIP);P('fall',FS_FALL,VS_FALL);P('viewZ',FS_VIEW_Z);P('viewA',FS_VIEW_A);P('viewL',FS_VIEW_L);P('viewB',FS_VIEW_B);P('viewC',FS_VIEW_C);P('viewW',FS_VIEW_W);P('label',FS_LABEL);P('bdown',FS_BDOWN);P('bup',FS_BUP);P('tone',FS_TONE);P('mix',FS_MIX);P('final',FS_FINAL);P('taa',FS_TAA);P('people',FS_PEOPLE,VS_PEOPLE);
   P('snd',FS_SND);
   if(PELICAN_MODE){P('pelican',FS_PELICAN,VS_PELICAN);P('pelicanShade',FS_PELICAN_SHADE);}
   if(REAL_COAST) P('terrainReal',FS_TERRAIN_REAL);
+}
+
+/* The ground of each kind of coast has a program of its own, and the slowest take several seconds to
+   compile. Each is compiled only when a coast of its kind is about to be built: main() asks for those of
+   the opening coasts at the start, side by side with the rest; a coast built later behind the running
+   picture waits for its own (TECHLOG 87: the island flight waited 12 s for a coast it never showed). */
+const TERRAIN_FS={islands:()=>FS_TERRAIN_ISLANDS,pocket:()=>FS_TERRAIN_POCKET,marsh:()=>FS_TERRAIN_MARSH,terrainMix:()=>FS_TERRAIN_MIX};
+FS_TERRAIN_KINDS.forEach((f,i)=>TERRAIN_FS['terrain'+i]=()=>f);
+function terrainName(type,form){ return ({8:'islands',9:'pocket',10:'marsh'})[form] || (form>=3?'terrainMix':'terrain'+type); }
+function terrainStart(L){ const n=terrainName(L.type,L.form||0); if(!PR[n]) PR[n]=makeProgram(n,TERRAIN_FS[n]()); return PR[n]; }
+async function terrainProgram(type,form){
+  const n=terrainName(type,form); if(!PR[n]) PR[n]=makeProgram(n,TERRAIN_FS[n]());
+  const P=PR[n]; while(!P.u&&!programDone(P)) await nextFrame();
+  if(!P.u) finalizeProgram(P);
+  return P;
 }
 
 function gaussian(){ return Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(2*Math.PI*Math.random()); }
@@ -124,9 +139,8 @@ const BOULDER_V=new URLSearchParams(location.search).get('boulders')==='1'?0:1;
    each as tall as leaves the picture's frames nearly on time (the terrain shaders are slow: a sixteenth of
    a rocky coast at once held the picture for a fifth of a second). */
 async function bakeTerrain(tex,type,seed,min,size,near,tiles,form=0,half=0,gentle=null,fall=null){
+  const TP=await terrainProgram(type,form);
   const f=makeFBO(tex);
-  const terrainName=({8:'islands',9:'pocket',10:'marsh'})[form] || (form>=3?'terrainMix':'terrain'+type);
-  const TP=PR[terrainName];
   const U={tNoise:noiseTex,uMin:min,uSize:size,uSeed:seed,uType:type,uForm:form,uHalf:half,uNear:near?1:0,uTexel:size[0]/tex.w,uFall:(fall=(Array.isArray(fall)?fall:[fall]).find(x=>x&&!x.far))?[fall.z,1,fall.x,fall.kind==='cascade'?1:0]:[0,0,0,0],...(form>=3?{uBoulderV:BOULDER_V}:{})};
   use(TP,U);
   gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.viewport(0,0,tex.w,tex.h);

@@ -33,6 +33,15 @@ async function main(){
   await nextFrame();
   const t0=performance.now();
   buildPrograms();
+  const only=Q.get('only')||RECIPE_ONLY||PRESET_ONLY||reelOnly();
+  /* The slideshow starts with one coast and builds the others as they're needed (COASTS in js/world.js).
+     Tools, the studio and anything that names its coasts build them all now. */
+  const lazy=!only&&!TEST&&!STUDIO&&!Q.has('allcoasts')&&LOCATIONS.length>COAST_KEEP;
+  const flight=openingFlight();
+  const list=flight?[LOCATIONS.find(L=>L.name===FLIGHTS[flight].coast)]:only?only.split(',').map(i=>LOCATIONS[+i]):lazy?[pick(coastEligible())]:LOCATIONS;
+  COASTS.auto=lazy;
+  /* The ground programs of the coasts built now (the others are compiled when their coast is: js/world.js). */
+  list.forEach(terrainStart);
   /* The view's programs (its four stages, js/shaders/view.js) are the slowest to compile, and aren't
      needed until the first frame, so the coasts are built while they compile. */
   const later=pendingPrograms.filter(p=>VIEW_STAGES.includes(p.name)), early=pendingPrograms.filter(p=>!later.includes(p));
@@ -84,13 +93,6 @@ async function main(){
 
   /* Real conditions: ask for the forecast now, so it's there by the time the coasts are ready. */
   liveUpdate();
-  const only=Q.get('only')||RECIPE_ONLY||PRESET_ONLY||reelOnly();
-  /* The slideshow starts with one coast and builds the others as they're needed (COASTS in js/world.js).
-     Tools, the studio and anything that names its coasts build them all now. */
-  const lazy=!only&&!TEST&&!STUDIO&&!Q.has('allcoasts')&&LOCATIONS.length>COAST_KEEP;
-  const flight=openingFlight();
-  const list=flight?[LOCATIONS.find(L=>L.name===FLIGHTS[flight].coast)]:only?only.split(',').map(i=>LOCATIONS[+i]):lazy?[pick(coastEligible())]:LOCATIONS;
-  COASTS.auto=lazy;
   for(let i=0;i<list.length;i++){
     const L=list[i];
     const base=.26+.74*i/list.length, span=.74/list.length;

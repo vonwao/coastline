@@ -2023,8 +2023,30 @@ vec3 foamShade(vec3 P,vec3 N,vec2 lit,float cs,float dens,float fp,vec2 dA,vec2 
 }
 
 /* ------ What every stage of the view needs: the ray, the surface under it, the ground there ------ */
-/* The pictures the stages hand on to each other (see the stages below). */
-uniform sampler2D tGA0,tGA1,tGB0,tGB1;
+/* The pictures the stages hand on to each other (see the stages below). Each stage writes one picture of
+   four whole numbers with its values packed in, not two pictures: Chrome on Windows (ANGLE on Direct3D 11)
+   prepares a program for one output picture ahead of time, and compiles one with two outputs all over
+   again at its first draw, holding everything else up: 10 s for A and 5 s for B (TECHLOG 87).
+   gA, as the two pictures were: a0 the ground colour (rgb, half floats) and how sandy (a, 8 bits); a1 the
+   slope litter adds (xy, half floats), the distance along the ray (z, a full float: half floats would round
+   it to half a metre a kilometre away) and the water's share (w, 8 bits).
+   gB: b0 the ground colour and how sandy, b1 the detailed normal, driftwood and its shadow, all half floats. */
+uniform highp usampler2D tGA,tGB;
+uvec4 packA(vec4 a0,vec4 a1){
+  uint q=uint(round(clamp(a0.a,0.,1.)*255.))<<16|uint(round(clamp(a1.w,0.,1.)*255.))<<24;
+  return uvec4(floatBitsToUint(a1.z),packHalf2x16(a0.rg),packHalf2x16(vec2(a0.b,a1.x)),(packHalf2x16(vec2(a1.y,0.))&0xffffu)|q);
+}
+void readA(ivec2 px,out vec4 a0,out vec4 a1){
+  uvec4 u=texelFetch(tGA,px,0); vec2 bx=unpackHalf2x16(u.z);
+  a0=vec4(unpackHalf2x16(u.y),bx.x,float((u.w>>16)&255u)/255.);
+  a1=vec4(bx.y,unpackHalf2x16(u.w).x,uintBitsToFloat(u.x),float(u.w>>24)/255.);
+}
+vec4 readA1(ivec2 px){ vec4 a0,a1; readA(px,a0,a1); return a1; }
+uvec4 packB(vec4 b0,vec4 b1){ return uvec4(packHalf2x16(b0.rg),packHalf2x16(b0.ba),packHalf2x16(b1.xy),packHalf2x16(b1.zw)); }
+void readB(ivec2 px,out vec4 b0,out vec4 b1){
+  uvec4 u=texelFetch(tGB,px,0);
+  b0=vec4(unpackHalf2x16(u.x),unpackHalf2x16(u.y)); b1=vec4(unpackHalf2x16(u.z),unpackHalf2x16(u.w));
+}
 /* ---- A waterfall (fall in js/scenes.js; the land is cut for it in js/shaders/terrain.js, and
    fallMeasure in js/world.js finds its lip and foot) ----
    The land is one height for each spot, with no overhangs, so the water is drawn on the ground it runs
@@ -2209,18 +2231,21 @@ vec3 octDec(vec2 e){ vec3 n=vec3(e.x,1.-abs(e.x)-abs(e.y),e.y); if(n.y<0.) n.xz=
 
    Z  (added 15 November 2026) a quarter-size first pass of the march, so A can skip the empty air.
         writes  z: how far along its ray each block of 4 x 4 pixels may start (r)
-   A  finds the surface under each pixel (the march) and starts the ground: its colour, the plant cover on
-      it, and the litter under the plants.
-        writes  gA0: ground colour (rgb), how sandy (a)
-                gA1: the slope litter adds (xy), distance along the ray (z; below 0 is sky), water (w)
+   A  finds the surface under each pixel (the march) and starts the ground: its colour and the plant cover
+      on it.
+        writes  gA (packed, packA above), as two pictures:
+                  a0: ground colour (rgb), how sandy (a)
+                  a1: the slope litter adds (xy), distance along the ray (z; below 0 is sky), water (w)
                 the depth buffer
+   L  (added 20 December 2026) the litter under the plants: leaves, needles, sand mounds, the seats of stems.
+        reads gA; writes gL, gA with the litter added (packed the same way). B, C and W read gL as gA.
    B  adds what lies on and shapes the ground: driftwood, wind ripples, the rock's surface.
-        reads gA0, gA1; writes
-                gB0: ground colour (rgb), how sandy (a)
-                gB1: the detailed normal (xy, packed), driftwood (z), driftwood's shadow on the sand (w)
+        reads gL; writes gB (packed, packB above), as two pictures:
+                  b0: ground colour (rgb), how sandy (a)
+                  b1: the detailed normal (xy, octEnc), driftwood (z), driftwood's shadow on the sand (w)
                 the depth buffer, where driftwood stands in front of the ground
    C  lights the ground: snow, the canopy of distant woods, people's towels and shadows, wet sand; and draws
-      the sky. Reads gA1, gB0, gB1; writes the picture (alpha: 1 ground and sky, 0 water, for FS_TAA).
+      the sky. Reads gA and gB; writes the picture (alpha: 1 ground and sky, 0 water, for FS_TAA).
    W  the water, foam, drifting spray and the haze of distance, laid over C's picture by blending: it
       writes the light it adds (rgb) and how much of what is under it still shows (a).
 
@@ -2234,7 +2259,7 @@ const FS_VIEW_Z=VIEW_LIB+`
 layout(location=0) out vec4 oZ;
 void main(){ float pa; vec3 rd=viewRay(pa); gCone=pa*uConeK; oZ=vec4(march(uRo,rd),0.,0.,0.); }`;
 const FS_VIEW_A=VIEW_LIB+`
-layout(location=0) out vec4 oA0; layout(location=1) out vec4 oA1;
+layout(location=0) out uvec4 oA;
 void main(){
   float pa; vec3 rd=viewRay(pa);
   if(uPre>.5){
@@ -2242,13 +2267,11 @@ void main(){
     gT0=min(min(texelFetch(tZ,q,0).r,texelFetch(tZ,q+ivec2(1,0),0).r),min(texelFetch(tZ,q+ivec2(0,1),0).r,texelFetch(tZ,q+ivec2(1,1),0).r));
   }
   float t=march(uRo,rd);
-  oA0=vec4(0.);
-  if(t<0.){ gl_FragDepth=1.; oA1=vec4(0.,0.,-1.,0.); return; }
+  if(t<0.){ gl_FragDepth=1.; oA=packA(vec4(0.),vec4(0.,0.,-1.,0.)); return; }
   Surf s=surfAt(rd,t,pa);
   gl_FragDepth=viewDepth(t,rd);
-  oA1=vec4(0.,0.,t,s.wa);
   /* Open water: nothing of the ground shows. */
-  if(s.wa>=.999) return;
+  if(s.wa>=.999){ oA=packA(vec4(0.),vec4(0.,0.,t,s.wa)); return; }
   vec3 P=s.P; float fp=s.fp;
   vec4 m; groundBase(P,fp,s.w,m);
   float rg;
@@ -2257,26 +2280,43 @@ void main(){
   /* The ground at the plants' feet: litter, sand mounds, the seat of the stems (litterField). */
   vec2 litSl=vec2(0.);
   if(uMarsh<.5&&m.b>.01&&m.g<.5){ float gc=groundCover(P.xz,fp,m.b,alb,litSl); sandness*=1.-.8*gc; }
-  if(m.b>.004&&m.g<.6&&uCardD>0.){
-    vec4 lf; vec3 md; float pf;
-    litterField(P.xz,m,fp,lf,md,pf);
-    if(lf.x+lf.y+lf.w+md.z+pf>.002) litterShade(P.xz,fp,lf,md,pf,alb,litSl,sandness);
-  }
-  oA0=vec4(alb,sandness); oA1.xy=litSl;
+  oA=packA(vec4(alb,sandness),vec4(litSl,t,s.wa));
 }`;
-const FS_VIEW_B=VIEW_LIB+`
-layout(location=0) out vec4 oB0; layout(location=1) out vec4 oB1;
+/* L: the litter under the plants (litterField, litterShade), cut from A on 20 December 2026: with it A took
+   9.2 s to compile on its own, without it 1.3 s (TECHLOG 87). Reads A's picture and writes gL, the same
+   picture with the litter added; the distance and the water's share pass through unchanged. B, C and W
+   read gL in A's place. */
+const FS_VIEW_L=VIEW_LIB+`
+layout(location=0) out uvec4 oL;
 void main(){
   ivec2 px=ivec2(gl_FragCoord.xy);
-  vec4 a1=texelFetch(tGA1,px,0);
+  oL=texelFetch(tGA,px,0);
+  vec4 a0,a1; readA(px,a0,a1);
+  if(a1.z<0.||a1.w>=.999||uCardD<=0.) return;
+  float pa; vec3 rd=viewRay(pa);
+  Surf s=surfAt(rd,a1.z,pa);
+  vec3 P=s.P; float fp=s.fp;
+  vec4 m; groundBase(P,fp,s.w,m);
+  if(m.b<=.004||m.g>=.6) return;
+  vec4 lf; vec3 md; float pf;
+  litterField(P.xz,m,fp,lf,md,pf);
+  if(lf.x+lf.y+lf.w+md.z+pf<=.002) return;
+  vec3 alb=a0.rgb; float sandness=a0.a; vec2 litSl=a1.xy;
+  litterShade(P.xz,fp,lf,md,pf,alb,litSl,sandness);
+  oL=packA(vec4(alb,sandness),vec4(litSl,a1.z,a1.w));
+}`;
+const FS_VIEW_B=VIEW_LIB+`
+layout(location=0) out uvec4 oB;
+void main(){
+  ivec2 px=ivec2(gl_FragCoord.xy);
+  vec4 a0,a1; readA(px,a0,a1);
   float t=a1.z;
-  oB0=vec4(0.); oB1=vec4(0.,0.,0.,1.);
+  oB=packB(vec4(0.),vec4(0.,0.,0.,1.));
   if(t<0.){ gl_FragDepth=1.; return; }
   float pa; vec3 rd=viewRay(pa);
   if(a1.w>=.999){ gl_FragDepth=viewDepth(t,rd); return; }
   Surf s=surfAt(rd,t,pa);
   vec3 P=s.P; float fp=s.fp,T=s.T; vec4 fx=s.fx;
-  vec4 a0=texelFetch(tGA0,px,0);
   vec3 alb=a0.rgb; float sandness=a0.a; vec2 litSl=a1.xy;
   vec4 m; vec3 N=groundBase(P,fp,s.w,m);
   /* Driftwood, fronds and coconuts at the back of the beach (beachDebris). */
@@ -2298,13 +2338,13 @@ void main(){
   if(m.g>.01){ gSeaNear=seaNear(P.xz,s.w); rockSurface(P,N,fp,m.g,alb,Nd); }
   /* debSh is the shadow on the sand behind the log. On the log itself (debK) its own normal shades it:
      the sand's shadow there drew sticks lying in their own shadow dark, like metal tubes. */
-  oB0=vec4(alb,sandness); oB1=vec4(octEnc(Nd),debK,1.-.82*debSh*(1.-debK));
+  oB=packB(vec4(alb,sandness),vec4(octEnc(Nd),debK,1.-.82*debSh*(1.-debK)));
 }`;
 const FS_VIEW_C=VIEW_LIB+`
 layout(location=0) out vec4 o;
 void main(){
   ivec2 px=ivec2(gl_FragCoord.xy);
-  vec4 a1=texelFetch(tGA1,px,0);
+  vec4 a1=readA1(px);
   float t=a1.z, wa=a1.w;
   float pa; vec3 rd=viewRay(pa);
   if(t<0.){
@@ -2334,7 +2374,7 @@ void main(){
   if(wa>=.999) return;
   Surf s=surfAt(rd,t,pa);
   vec3 P=s.P; float fp=s.fp,T=s.T,w=s.w,y=P.y; vec4 fx=s.fx;
-  vec4 b0=texelFetch(tGB0,px,0), b1=texelFetch(tGB1,px,0);
+  vec4 b0,b1; readB(px,b0,b1);
   vec3 alb=b0.rgb; float sandness=b0.a; vec3 Nd=octDec(b1.xy); float debK=b1.z;
   vec4 m; vec3 N=groundBase(P,fp,w,m);
   vec2 lit=litGround(P.xz,fp,w,m.g);
@@ -2481,7 +2521,7 @@ layout(location=0) out vec4 o;
 `+HAZE+`
 void main(){
   ivec2 px=ivec2(gl_FragCoord.xy);
-  vec4 a1=texelFetch(tGA1,px,0);
+  vec4 a1=readA1(px);
   float t=a1.z, wa=a1.w;
   /* The sky is left as it is. */
   if(t<0.){ o=vec4(0.,0.,0.,1.); return; }
@@ -2568,4 +2608,4 @@ void main(){
   else { vec4 C=s.w>0.?textureLod(tExtra,s.uv,0.):vec4(0.); o=vec4(C.y*isW,C.z*isW,s.T,s.eta); }
 }`;
 /* The four stages, in the order they are drawn. */
-const VIEW_STAGES=['viewZ','viewA','viewB','viewC','viewW'];
+const VIEW_STAGES=['viewZ','viewA','viewL','viewB','viewC','viewW'];
