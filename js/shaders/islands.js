@@ -28,6 +28,32 @@ float slab(vec2 p,vec2 size,float height,float dip,float bevel){
   bevel=max(bevel,.3);
   return mix(-6.,top,1.-smoothstep(1.-bevel,1.+.6*bevel,edge));
 }
+// A skerry or a loose block: one rock worn smooth all over by ice, in place of a slab's straight sides
+// (review of 20 December: the outer rocks still read as rounded rectangles). Its outline wanders in bays
+// and points a third to half its width across, one end blunter than the other; its back is low and flat
+// (hump near 0) or a dome (near 1), with low swells; crack is the depth of a joint cut across it (0: none),
+// deeper than the rock is high to split it in two. Each rock takes its own noise, and the joint its own
+// direction, from its size and height.
+float skerry(vec2 p,vec2 size,float height,float dip,float hump,float crack){
+  float L=min(size.x,size.y);
+  vec2 s=vec2(size.x*3.71+height*9.3,size.y*5.17+dip*61.);
+  vec2 w=p+L*vec2(.9*grain(p/(.6*L)+s)+.14*grain(p/(.25*L)+s.yx),
+                  .9*grain(p/(.6*L)+s+23.)+.14*grain(p/(.25*L)+s.yx+11.));
+  vec2 q=w/size;
+  q.x*=q.x>0.?1.18:.9;
+  q.y+=.12*q.x*q.x*sign(fract(s.x*.37)-.5);
+  float n=2.2+.9*fract(s.y*.53);
+  float e=pow(pow(abs(q.x),n)+pow(abs(q.y),n),1./n);
+  float profile=mix(1.-smoothstep(.5,1.06,e),pow(max(0.,1.-e*e),.85),hump);
+  float top=height+dip*p.y-.02*p.x+.2*height*grain(p/(.7*L)+s.yx+5.);
+  float h=mix(-5.,top,profile);
+  if(crack>0.){
+    float a=6.2832*fract(s.x*.137+s.y*.071);
+    float d=dot(w,vec2(cos(a),sin(a)))-.25*L*(fract(s.y*.31)-.5)+1.4*grain(p/7.+s);
+    h-=crack*(1.-smoothstep(.2,1.8+.1*L,abs(d)))*smoothstep(-4.,0.,h);
+  }
+  return h;
+}
 vec2 headAxes(vec2 p){return axes(p,vec2(-66.,45.),vec2(.93,-.37));}
 float pocket(vec2 q,vec2 radius){vec2 v=q/radius;return exp(-dot(v,v));}
 float bedrock(vec2 p){
@@ -46,26 +72,29 @@ float bedrock(vec2 p){
   head-=4.8*pocket(q-vec2(9.,9.),vec2(13.,30.));
   head-=2.2*pocket(q-vec2(24.,-19.),vec2(21.,6.));
   h=max(h,head);
-  h=max(h,slab(q-vec2(32.,-14.),vec2(9.,18.),5.4,-.07,.18));
-  h=max(h,slab(axes(q,vec2(36.,21.),vec2(.47,.883)),vec2(16.,7.2),4.4,.11,.18));
-  h=max(h,slab(axes(q,vec2(41.,-7.),vec2(.87,.493)),vec2(6.6,5.5),3.0,-.13,.21));
+  h=max(h,skerry(q-vec2(32.,-14.),vec2(9.,18.),5.4,-.07,.75,0.));
+  h=max(h,skerry(axes(q,vec2(36.,21.),vec2(.47,.883)),vec2(16.,7.2),4.,.11,.45,5.));
+  h=max(h,skerry(axes(q,vec2(41.,-7.),vec2(.87,.493)),vec2(6.6,5.5),3.0,-.13,.85,0.));
   // Loose plucked blocks and a stranded rib cut into the middle-distance silhouette.
-  h=max(h,slab(axes(w,vec2(-16.,19.),vec2(.62,.78)),vec2(8.,4.7),3.1,-.13,.30));
-  h=max(h,slab(axes(w,vec2(-12.,33.),vec2(.91,-.42)),vec2(5.7,3.8),2.35,.10,.25));
+  h=max(h,skerry(axes(w,vec2(-16.,19.),vec2(.62,.78)),vec2(8.,4.7),3.1,-.13,.7,0.));
+  h=max(h,skerry(axes(w,vec2(-12.,33.),vec2(.91,-.42)),vec2(5.7,3.8),2.35,.10,.3,0.));
   h=max(h,whaleback(axes(w,vec2(-9.,48.),vec2(.32,.95)),vec2(10.,4.8),1.1));
   h=max(h,whaleback(axes(w,vec2(-97.,-13.),vec2(.51,.86)),vec2(51.,25.),7.8));
-  // The low outer reef is a wide pink apron with two pieces broken from its end.
+  // The low outer reef: a long domed back, a low table split by a joint, a humped block off its end, and
+  // two rocks barely awash.
   vec2 a=axes(w,vec2(60.,-42.),vec2(.77,-.64));
-  h=max(h,whaleback(a,vec2(65.,30.),5.3));
-  h=max(h,slab(a-vec2(42.,-9.),vec2(21.,11.),2.0,-.037,.34));
-  h=max(h,slab(a-vec2(59.,10.),vec2(9.,6.),1.4,.051,.24));
-  // Further up the passage, tabular reefs rise in steps and a hooked spit shelters a bay.
-  h=max(h,slab(axes(w,vec2(126.,84.),vec2(.94,.34)),vec2(35.,17.),3.9,.077,.35));
-  h=max(h,whaleback(axes(w,vec2(148.,98.),vec2(.67,.74)),vec2(25.,13.),2.2));
+  h=max(h,skerry(a-vec2(8.,0.),vec2(55.,26.),5.,.02,.8,0.));
+  h=max(h,skerry(a-vec2(42.,-9.),vec2(21.,11.),2.,-.037,.2,3.2));
+  h=max(h,skerry(a-vec2(60.,11.),vec2(9.,6.5),1.8,.051,.9,0.));
+  h=max(h,skerry(a-vec2(-30.,24.),vec2(5.,3.2),.6,0.,.5,0.));
+  h=max(h,skerry(a-vec2(18.,-27.),vec2(3.8,2.6),.4,0.,.6,0.));
+  // Further up the passage, a table reef split by a joint, a humped skerry, and a hooked spit sheltering a bay.
+  h=max(h,skerry(axes(w,vec2(126.,84.),vec2(.94,.34)),vec2(35.,17.),3.4,.06,.35,5.));
+  h=max(h,skerry(axes(w,vec2(148.,98.),vec2(.67,.74)),vec2(25.,13.),2.4,0.,.75,0.));
   vec2 b=axes(w,vec2(28.,180.),vec2(.82,.57));
   h=max(h,whaleback(b,vec2(76.,37.),11.2));
-  h=max(h,slab(b-vec2(25.,-22.),vec2(47.,12.),4.2,.041,.41));
-  h=max(h,slab(b-vec2(52.,-38.),vec2(15.,15.),2.5,-.045,.35));
+  h=max(h,skerry(b-vec2(25.,-22.),vec2(47.,12.),3.8,.041,.3,0.));
+  h=max(h,skerry(b-vec2(52.,-38.),vec2(15.,13.),2.6,-.045,.85,4.));
   // The skyline alternates long, shallow sills with separate bluffs and saddles.
   h=max(h,whaleback(axes(w,vec2(-191.,-249.),vec2(.82,.57)),vec2(129.,47.),13.));
   h=max(h,slab(axes(w,vec2(-272.,-190.),vec2(.81,-.59)),vec2(69.,37.),8.3,.04,.38));
@@ -125,11 +154,15 @@ void main(){
   float clump=.6*grain(p/31.)+.4*grain(p/9.);
   float hollow=.6*(around-h)+2.5*clump+2.2*smoothstep(6.,14.,h);
   float wild=smoothstep(1.6,4.5,ring)*smoothstep(4.5,8.,h)*(1.-smoothstep(.42,.75,slope))*smoothstep(-1.2,.6,hollow);
-  // Islands beyond the flight are seen only as skylines: wooded from a few metres above the water.
+  // Islands beyond the flight are seen only as skylines: wooded from a few metres above the water, closed
+  // woods over all but the steepest rock (20 December: the cover thinned on lower ground and the woods
+  // stopped short of the shore, leaving the far islands pale).
   float far=smoothstep(230.,420.,length(p));
-  wild=max(wild,far*smoothstep(2.,5.,h)*smoothstep(.5,3.,ring)*(1.-smoothstep(.55,.95,slope)));
+  float farWood=far*smoothstep(1.5,4.,h)*smoothstep(.3,2.,ring)*(1.-smoothstep(.7,1.1,slope));
+  wild=max(wild,farWood);
   soil=max(soil,wild);
   cover=max(cover,smoothstep(.35,.9,wild)*(.5+.5*smoothstep(8.,20.,h)));
+  cover=max(cover,smoothstep(.2,.7,farWood));
   float sand=.58*(1.-smoothstep(-4.,-.25,h))*smoothstep(-.32,.34,grain(p/43.));
   // Soil lies thin on the rock: the old raise of .38 m stood each bed up like a planter.
   o=vec4(h+.1*soil,1.-max(soil,sand),cover,sand);

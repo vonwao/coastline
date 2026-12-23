@@ -30,9 +30,11 @@ function buildPrograms(){
    compile. Each is compiled only when a coast of its kind is about to be built: main() asks for those of
    the opening coasts at the start, side by side with the rest; a coast built later behind the running
    picture waits for its own (TECHLOG 87: the island flight waited 12 s for a coast it never showed). */
-const TERRAIN_FS={islands:()=>FS_TERRAIN_ISLANDS,pocket:()=>FS_TERRAIN_POCKET,marsh:()=>FS_TERRAIN_MARSH,terrainMix:()=>FS_TERRAIN_MIX};
+const TERRAIN_FS={islands:()=>FS_TERRAIN_ISLANDS,dunes:()=>FS_TERRAIN_DUNES,pocket:()=>FS_TERRAIN_POCKET,marsh:()=>FS_TERRAIN_MARSH,river:()=>FS_TERRAIN_RIVER,flats:()=>FS_TERRAIN_FLATS,terrainMix:()=>FS_TERRAIN_MIX};
 FS_TERRAIN_KINDS.forEach((f,i)=>TERRAIN_FS['terrain'+i]=()=>f);
-function terrainName(type,form){ return ({8:'islands',9:'pocket',10:'marsh'})[form] || (form>=3?'terrainMix':'terrain'+type); }
+/* Extra values a ground's shader takes, made by its own file (the tidal flats' creek network, js/shaders/flats.js). */
+const TERRAIN_U={flats:()=>flatsUniforms()};
+function terrainName(type,form){ return ({8:'islands',9:'pocket',10:'marsh',11:'dunes',12:'river',13:'flats'})[form] || (form>=3?'terrainMix':'terrain'+type); }
 function terrainStart(L){ const n=terrainName(L.type,L.form||0); if(!PR[n]) PR[n]=makeProgram(n,TERRAIN_FS[n]()); return PR[n]; }
 async function terrainProgram(type,form){
   const n=terrainName(type,form); if(!PR[n]) PR[n]=makeProgram(n,TERRAIN_FS[n]());
@@ -141,7 +143,7 @@ const BOULDER_V=new URLSearchParams(location.search).get('boulders')==='1'?0:1;
 async function bakeTerrain(tex,type,seed,min,size,near,tiles,form=0,half=0,gentle=null,fall=null){
   const TP=await terrainProgram(type,form);
   const f=makeFBO(tex);
-  const U={tNoise:noiseTex,uMin:min,uSize:size,uSeed:seed,uType:type,uForm:form,uHalf:half,uNear:near?1:0,uTexel:size[0]/tex.w,uFall:(fall=(Array.isArray(fall)?fall:[fall]).find(x=>x&&!x.far))?[fall.z,1,fall.x,fall.kind==='cascade'?1:0]:[0,0,0,0],...(form>=3?{uBoulderV:BOULDER_V}:{})};
+  const U={tNoise:noiseTex,uMin:min,uSize:size,uSeed:seed,uType:type,uForm:form,uHalf:half,uNear:near?1:0,uTexel:size[0]/tex.w,uFall:(fall=(Array.isArray(fall)?fall:[fall]).find(x=>x&&!x.far))?[fall.z,1,fall.x,fall.kind==='cascade'?1:0]:[0,0,0,0],...(form>=3?{uBoulderV:BOULDER_V}:{}),...(TERRAIN_U[TP.name]?.()||{})};
   use(TP,U);
   gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.viewport(0,0,tex.w,tex.h);
   gl.enable(gl.SCISSOR_TEST);
@@ -200,14 +202,14 @@ function simUniforms(L){
   return {uDx:L.dx,uHmax:L.hmax,uTide:tideLevel(L),uT:L.t,uCells:[L.nx,L.nz],uDomMin:L.domMin,uSwK:L.swK,uSwA:L.swA,uSpongeN:44};
 }
 function setI2(P,name,v){ gl.useProgram(P.p); if(P.u[name]) gl.uniform2i(P.u[name].loc,v[0],v[1]); }
-function simVals(L,dt){ return {uFallFoot:fallFoot(L),uRockEta:L.type===2?1:0,uBreakD:Math.max(L.Hs*1.35,.5),uDx:L.dx,uDt:dt,uHmax:L.hmax,uTide:tideLevel(L),uT:L.t,uDomMin:L.domMin,uSwK:L.swK,uSwA:L.swA,uSpongeN:44}; }
+function simVals(L,dt){ return {uTideK:L.tide?.nudge||0,uFilmKeep:L.tide?.keep||0,uFallFoot:fallFoot(L),uTall:L.tide?0:1,uRockEta:L.type===2?1:0,uBreakD:Math.max(L.Hs*1.35,.5),uDx:L.dx,uDt:dt,uHmax:L.hmax,uTide:tideLevel(L),uT:L.t,uDomMin:L.domMin,uSwK:L.swK,uSwA:L.swA,uSpongeN:44,...riverVals(L)}; }
 function simPass(P,extra,L,dt,target){
   use(P,Object.assign(simVals(L,dt),extra)); setI2(P,'uCells',[L.nx,L.nz]);
   // use() leaves the program bound; textures are bound by this point.
   drawTo(target);
 }
 function simStep(L,dt){
-  simPass(PR.simU,{tS:L.s[0],uN2:L.n2},L,dt,L.sf[1]);
+  simPass(PR.simU,{tS:L.s[0],tFx:L.fx[L.fi],uN2:L.n2},L,dt,L.sf[1]);
   simPass(PR.simH,{tS:L.s[1]},L,dt,L.sf[0]);
   L.t+=dt;
 }
@@ -220,7 +222,7 @@ function foamStep(L,dt){
   const fb=Math.floor(pre/P+.5)!==Math.floor(L.t/P+.5);
   const W=waterOf(L);
   const i=L.fi,o=1-i;
-  simPass(PR.foam,{tS:L.s[0],tFx:L.fx[i],tAdv:L.adv[i],tNoise:noiseTex,uDomSize:L.domSize,uReset:[fa?1:0,fb?1:0],
+  simPass(PR.foam,{tS:L.s[0],tFx:L.fx[i],tAdv:L.adv[i],tMem:L.mem[i],uWaveL:1.56*(L.T||8)**2,tNoise:noiseTex,uDomSize:L.domSize,uReset:[fa?1:0,fb?1:0],
     uDecay:W.decay,uFoamGen:W.foamGen,uSedGen:W.sedGen,uTau:W.tau,uBreakD:Math.max(L.Hs*1.35,.5)},L,dt,L.ff[o]);
   L.fi=o;
 }
@@ -255,7 +257,7 @@ function initBreakers(L){
 function brkPass(L){
   if(!L.brk||L.brkX1<=L.brkX0) return;
   gl.enable(gl.SCISSOR_TEST); gl.scissor(L.brkX0,0,L.brkX1-L.brkX0,L.nz);
-  simPass(PR.brk,{tRM0:L.rm0,tS:L.s[0],tFx:L.fx[L.fi]},L,.01,L.brkF);
+  simPass(PR.brk,{tRM0:L.rm0,tS:L.s[0],tFx:L.fx[L.fi],tMem:L.mem[L.fi]},L,.01,L.brkF);
   gl.disable(gl.SCISSOR_TEST);
 }
 function bakeLit(L,lightKey){
@@ -422,14 +424,17 @@ async function buildLocation(L,progress,gentle=null){
   L.phase='terrain';
   /* Rock needs a finer height map than sand does. */
   const nearW=L.kind==='rocky'?Math.min(L.nx*3,HQ?2400:1792):Math.min(L.nx*2,HQ?2048:1536),nearH=L.kind==='rocky'?Math.min(L.nz*3,HQ?3400:3072):Math.min(L.nz*2,HQ?3000:2048);
-  L.terr=makeTex(nearW,nearH,{mips:true,aniso:4});
+  /* floatH: smooth sand standing tens of metres high (the desert dunes) needs full floats here too. Half
+     floats keep 3 cm steps between 32 and 64 m, 6 cm above; on rock the relief hides them, but on a
+     smooth dune in low sun each step drew a line, and its shaded side was covered in contours (22 December). */
+  L.terr=makeTex(nearW,nearH,{mips:true,aniso:4,fmt:L.floatH?'RGBA32F':'RGBA16F'});
   /* Half floats keep heights to about one part in 2000: fine for coasts, but on a 2000 m mountain that is
      a metre, and slopes came out as stairs, with saw-toothed ridges. Mountains get full floats. */
   /* A coast can ask for a finer far map (farRes, 2048 for steps of 8.3 m instead of 16.6). Tried on the
      Alpine lake, 23 November, for the saw-toothed ridges: no visible change. The teeth are the outline's
      own pixel steps, which the live smoothing and the films' 4K drawing soften, so it was left at 1024. */
   const farRes=L.farRes||FAR_RES;
-  L.terrF=makeTex(farRes,farRes,{mips:true,aniso:4,fmt:L.maxH>1000?'RGBA32F':'RGBA16F'});
+  L.terrF=makeTex(farRes,farRes,{mips:true,aniso:4,fmt:L.maxH>1000||L.floatH?'RGBA32F':'RGBA16F'});
   if(L.real){ await bakeRealTerrain(L,L.terr,true); progress(.25); await bakeRealTerrain(L,L.terrF,false); } else {
   await bakeTerrain(L.terr,L.type,L.seed,L.domMin,L.domSize,true,4,L.form||0,L.domSize[1]*.5,gentle,L.fall);
   progress(.25); L.phase='far terrain';
@@ -444,12 +449,15 @@ async function buildLocation(L,progress,gentle=null){
   fallMeasure(L);
   if(soft()) await nextFrame();
   L.lit=makeTex(nearW,nearH,{fmt:'RGBA8'}); L.litF=makeFBO(L.lit);
-  L.litFar=makeTex(512,512,{fmt:'RGBA8'}); L.litFF=makeFBO(L.litFar);
+  /* The far map's shadows at half its resolution: 33 m steps at the usual 1024, which drew a dune's
+     shadow as a row of blocks on a coast with a finer far map (farRes). */
+  L.litFar=makeTex(farRes/2,farRes/2,{fmt:'RGBA8'}); L.litFF=makeFBO(L.litFar);
   L.s=[makeTex(L.nx,L.nz,{fmt:'RGBA32F',filter:'nearest'}),makeTex(L.nx,L.nz,{fmt:'RGBA32F',filter:'nearest'})];
   L.sf=L.s.map(t=>makeFBO(t));
   L.fx=[makeTex(L.nx,L.nz,{mips:true}),makeTex(L.nx,L.nz,{mips:true})];
   L.adv=[makeTex(L.nx,L.nz),makeTex(L.nx,L.nz)];
-  L.ff=[makeFBO(L.fx[0],L.adv[0]),makeFBO(L.fx[1],L.adv[1])];
+  L.mem=[makeTex(L.nx,L.nz),makeTex(L.nx,L.nz)];
+  L.ff=[0,1].map(i=>makeFBO(L.fx[i],L.adv[i],L.mem[i]));
   for(const f of L.ff){ gl.bindFramebuffer(gl.FRAMEBUFFER,f); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); }
   L.fi=0;
   L.rm0=makeTex(L.nx,L.nz); L.rm1=makeTex(L.nx,L.nz); L.rmF=makeFBO(L.rm0,L.rm1);
@@ -508,7 +516,7 @@ function freeLocation(L){
   if(!L.ready) return;
   L.ready=false;
   for(const k of ['terr','terrF','lit','litFar','rm0','rm1','brk','brkRow']){ if(L[k]) gl.deleteTexture(L[k]); L[k]=null; }
-  for(const k of ['s','fx','adv','sp','sv']){ if(L[k]) L[k].forEach(t=>gl.deleteTexture(t)); L[k]=null; }
+  for(const k of ['s','fx','adv','mem','sp','sv']){ if(L[k]) L[k].forEach(t=>gl.deleteTexture(t)); L[k]=null; }
   for(const k of ['litF','litFF','rmF','brkF','brkRowF']){ if(L[k]) gl.deleteFramebuffer(L[k]); L[k]=null; }
   for(const k of ['sf','ff','spF']){ if(L[k]) L[k].forEach(f=>gl.deleteFramebuffer(f)); L[k]=null; }
   for(const F of L.falls||[]) if(F.geo){ gl.deleteVertexArray(F.geo.vao); gl.deleteBuffer(F.geo.buf); }

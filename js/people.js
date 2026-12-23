@@ -51,6 +51,8 @@ function driftLogs(L){
       const h2=hh(i+13.9,j+13.9), h3=hh(i+5.1,j+5.1), h4=hh(i+27.7,j+27.7), h5=hh(i+41.3,j+41.3);
       const cx=(i+.15+.7*h2[0])*C, cz=(j+.15+.7*h2[1])*C, hy=groundAt(L,cx,cz);
       if(hy<hw-.05||hy>hw+2.6||rockAt(L,cx,cz)>.3||inlandAt(L,cx,cz)>.35) continue;
+      /* Only within about 70 m of the water, as beachDebris in js/shaders/view.js. */
+      if(Math.min(groundAt(L,cx+70,cz),groundAt(L,cx-70,cz),groundAt(L,cx,cz+70),groundAt(L,cx,cz-70))>0) continue;
       const len=1.5+7*h3[1]*h3[1], a=Math.PI/2+(h3[0]-.5)*1.3, ax=Math.cos(a), az=Math.sin(a);
       const r=.06+.27*h2[0]*h2[0]*Math.min(len/5,1)+.04*h4[0];
       out.push({ax:cx-ax*len*.5,az:cz-az*len*.5,bx:cx+ax*len*.5,bz:cz+az*len*.5,r,root:h5[1]>.55&&r>.14});

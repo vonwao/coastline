@@ -10,6 +10,9 @@ const LIGHTS={
   late:{el:24,az:-55,cover:.46,turb:1.2,exposure:.41,bloom:.09,sat:1.02,tint:[1.02,1,.97],fog:1/7500,cloudShade:.30,seed:61},
   moody:{el:30,az:40,cover:.70,turb:1.5,exposure:.47,bloom:.07,sat:.96,tint:[.985,1,1.015],fog:1/6000,cloudShade:.62,seed:131,sunK:.62,dark:.42},
   storm:{el:22,az:-30,cover:.90,turb:1.9,exposure:.62,bloom:.05,sat:.90,tint:[.97,1,1.03],fog:1/4000,cloudShade:.45,seed:177,sunK:.17,dark:.85,sunVis:.06},
+  /* The desert dunes: a low sun off the sea and up the coast, so the windward slopes are lit and the slip
+     faces lie in shade, under an almost clear sky. */
+  desert:{el:15,az:-42,cover:.24,turb:1.2,exposure:.50,bloom:.09,sat:1.03,tint:[1.02,1,.97],fog:1/8000,cloudShade:.0,seed:61},
   golden:{el:10.5,az:32,cover:.5,turb:1.25,exposure:.66,bloom:.12,sat:1.01,tint:[1.03,1,.96],fog:1/7000,cloudShade:.0,seed:93},
 };
 /* Times of day beyond daylight, for the made-up coasts: twilight, sunrise and sunset, and night lit by the
@@ -48,7 +51,18 @@ const WATER={
         sandA:[.40,.385,.36],sandB:[.54,.52,.48],sandPatch:[.15,.15,.15]},
 };
 WATER.basalt={...WATER.rocky,sandA:[.092,.088,.085],sandB:[.175,.165,.153],sandPatch:[.072,.069,.064]};
+/* The cold, green Benguela water off the Namib, and its apricot sand. */
+WATER.desert={...WATER.surf,sigA:[.45,.098,.078],sigS:[.015,.028,.028],sed:[.19,.17,.12],sandA:[.70,.42,.24],sandB:[.80,.53,.32],sandPatch:[.3,.2,.13]};
 WATER.marsh={...WATER.lake,sigA:[.47,.31,.22],sigS:[.025,.031,.019],sed:[.16,.14,.09],chop:.12,foamGen:.12,tau:115,sandA:[.095,.080,.057],sandB:[.215,.184,.135],sandPatch:[.09,.11,.043]};
+/* A river mouth (TECHLOG 90): a blue-green coastal sea, and sediment the colour of silt-laden river water. The
+   river carries its silt into the sea as a plume (river in LOCATIONS); the breakers stir up a little more.
+   sedA: the light the sediment absorbs, mostly blue (uSedA in js/shaders/view.js); the other waters have none. */
+WATER.river={...WATER.surf,sigA:[.42,.085,.075],sigS:[.010,.020,.021],sed:[.34,.215,.085],sedA:[.08,.42,.95],sedGen:.4,
+  sandA:[.60,.52,.40],sandB:[.73,.65,.52],sandPatch:[.24,.21,.16]};
+/* The Wadden Sea's water: grey-green and cloudy with fine silt, over grey-beige sand and darker mud. Wet ground
+   stays wet for a long time (tau): the flats drain but don't dry between tides. */
+WATER.flats={...WATER.surf,sigA:[.44,.25,.23],sigS:[.70,.72,.60],sed:[.22,.20,.16],sedGen:.9,chop:.3,decay:.3,foamGen:.4,tau:600,
+             sandA:[.43,.41,.36],sandB:[.60,.57,.50],sandPatch:[.16,.15,.13]};
 const LOCATIONS=[
   {name:'Tropical shallows',veg:'hawaii',cover:'open',kind:'tropical',type:0,seed:1.7,dx:.40,nx:520,nz:1000,xMin:-72,hmax:2.3,Hs:.24,T:6.4,obl:6,maxH:280,lights:['highSun','morning','late','moody']},
   {name:'Tropical lagoon',form:1,cover:'dense',kind:'tropical',type:0,seed:4.3,dx:1.0,nx:520,nz:1200,xMin:-110,hmax:2.7,Hs:.30,T:7.2,obl:-9,maxH:280,lights:['highSun','morning','golden','moody']},
@@ -67,6 +81,21 @@ const LOCATIONS=[
   {name:'Rocky island channel',rock:'granite',rockTone:[.84,.79,.75],veg:'aland',cover:'patchy',kind:'rocky',water:'rocky',flora:3,type:2,form:8,seed:6.7,dx:.85,nx:700,nz:1000,xMin:-280,hmax:4.8,Hs:1.05,T:8.2,obl:8,maxH:85,lights:['morning','late','highSun','moody','golden']},
   {name:'Volcanic pocket beach',study:true,rock:'basalt',veg:'hawaii',cover:'open',kind:'rocky',water:'basalt',type:2,form:9,seed:4.45,dx:.8,nx:580,nz:820,xMin:-195,hmax:5.1,Hs:1.25,T:8.5,obl:-8,maxH:210,lights:['morning','late','moody','highSun']},
   {name:'Tidal marsh creeks',study:true,tide:{amplitude:.92,period:390},spin:4,veg:'atlantic',cover:'open',kind:'surf',water:'marsh',type:1,form:10,seed:3.75,dx:.8,nx:448,nz:440,xMin:-186,hmax:3.4,Hs:.055,T:3.6,obl:2,maxH:70,lights:['morning','late','highSun','moody']},
+  /* Desert dunes meeting the sea, after the Namib (TECHLOG 89): tall transverse dunes behind a broad beach,
+     heavy surf on a bar, sea haze; no plants and no rock. */
+  {name:'Desert dune coast',study:true,cover:'open',kind:'surf',water:'desert',type:1,form:11,seed:5.5,dx:.9,nz:1100,xMin:-330,nx:650,farRes:2048,hmax:4.5,Hs:1.6,T:11.5,obl:-10,maxH:160,haze:1.5,floatH:true,steep:true,farStep:.04,marchK:12,lights:['desert','late','morning','golden','highSun']},
+  /* river: the flow it brings in at the landward edge, where its channel crosses at z (riverZ(xMin) in
+     js/shaders/river.js), spread over half on either side, q m² of water a second for each metre of that
+     width; settle, how fast its silt thins out where waves don't break (per second); mouth, the x landward
+     of which the water starts out as river water, and plume, the fan of it the coast starts with off the
+     mouth: its centre x, z and the distance over which it thins by e. spin: seconds of simulated flow before
+     the first picture (each 100 s costs about 15 s of waiting on this PC). */
+  {name:'River mouth',study:true,river:{z:-122,half:26,q:2.6,settle:.002,mouth:-20,plume:[20,138,120]},spin:60,veg:'atlantic',cover:'scrub',kind:'surf',water:'river',type:1,form:12,seed:5.3,dx:.9,nx:700,nz:1000,xMin:-330,hmax:5,Hs:1.1,T:9.5,obl:6,maxH:120,lights:['morning','late','highSun','moody']},
+  /* Open tidal flats after the Wadden Sea (TECHLOG 92): kilometres of bare sand and mud, a branching network
+     of gullies and creeks, a fast tide (one cycle in 195 s, the flight's lap) that drains the flats and floods
+     them again, low surf on the outer bar and two low barrier islands on the horizon. No plants on the flats.
+     A study: shown by its flight and recipes, not among the slideshow's random shots. */
+  {name:'Tidal flats',study:true,tide:{amplitude:.85,period:195,nudge:.25,keep:.92},spin:4,veg:'atlantic',cover:'open',kind:'surf',water:'flats',type:1,form:13,seed:2.9,dx:1.6,nx:700,nz:1000,xMin:-780,hmax:3.5,Hs:.32,T:7.,obl:-6,maxH:70,lights:['morning','late','highSun','moody','golden']},
 ];
 /* Waterfalls are switched off for now (the author, 25 November: "they don't look realistic yet"): no falls, no
    stream beds cut for them, no waterfall shots. Their settings stay above; ?falls=1 brings them back, for

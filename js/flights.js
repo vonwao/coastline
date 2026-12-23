@@ -52,6 +52,63 @@ const FLIGHTS = {
       [211,55,-147,   46,4,-55],
       [230,68,-243,   27,5,-66]
     ]
+  },
+  dunes: {
+    name: 'Desert Dunes flight', coast: 'Desert dune coast', light: 'desert',
+    marks: [
+      [195,42,-270,  -60,15,-230],
+      [165,34,-150,  -80,18,20],
+      [112,30,-10,   -90,22,180],
+      [80,40,120,    -110,22,300],
+      [20,64,240,    -180,30,330],
+      [-70,92,315,   -280,45,290],
+      [-160,108,300, -300,45,130],
+      [-200,104,200, -230,45,-10],
+      [-180,92,90,   -130,30,-110],
+      [-110,76,-20,  -20,14,-210],
+      [0,60,-130,    -30,14,-320],
+      [115,50,-225,  -80,15,-350]
+    ]
+  },
+  river: {
+    name: 'River Mouth flight', coast: 'River mouth', light: 'morning',
+    marks: [
+      [-150,70,-330,  -40,0,-20],
+      [-60,60,-260,   20,0,10],
+      [30,52,-190,    60,0,40],
+      [120,48,-110,   80,0,60],
+      [190,55,-10,    70,0,60],
+      [210,62,110,    40,0,40],
+      [140,70,210,   -60,0,20],
+      [30,76,250,   -150,0,-40],
+      [-100,80,200, -200,0,-90],
+      [-230,84,80,  -160,0,-110],
+      [-280,82,-80,  -90,0,-60],
+      [-240,76,-240, -60,0,-40]
+    ]
+  },
+  /* Thirteen marks, not twelve: the lap lasts 195 s, one whole tide on the flats (TECHLOG 92), so the water
+     is at the same stage each time the drone passes the same place. */
+  flats: {
+    name: 'Tidal Flats flight', coast: 'Tidal flats', light: 'late',
+    /* An uneven ring over the inner flats, 32 to 56 m up, always looking in across them: over the gullies'
+       bends, past the heads of the creeks, with the islands and the bar on the horizon at times. The first
+       route ran out over the inlet into the low sun and showed open water for a third of the lap. */
+    marks: [
+      [-1,55,91,   -146,0,200],
+      [-107,55,223,   -282,0,253],
+      [-242,45,287,   -414,0,230],
+      [-387,35,323,   -516,0,186],
+      [-542,32,278,   -593,0,91],
+      [-628,40,127,   -587,0,-60],
+      [-626,51,-39,   -508,0,-182],
+      [-593,56,-193,   -429,0,-264],
+      [-507,51,-338,   -328,0,-325],
+      [-351,40,-389,   -195,0,-289],
+      [-206,32,-323,   -113,0,-155],
+      [-95,35,-222,   -91,0,-28],
+      [-4,46,-86,   -87,0,84]
+    ]
   }
 };
 

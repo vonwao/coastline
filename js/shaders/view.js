@@ -124,11 +124,15 @@ vec2 fernSize(float kx){ float sc=groundScale(kx); return (uVeg>0?uVegF.zw:vec2(
    VIEW_LIB holds every function of the view. The programs that draw it are at the end of this file. */
 const VIEW_LIB=HEAD+PEOPLE_GROUND+`
 in vec2 vUV;
-uniform vec3 uRo,uR,uU,uF; uniform vec2 uJit; uniform float uTan,uAspect,uResY,uNoiseF; uniform int uSteps,uMarchK;
+uniform vec3 uRo,uR,uU,uF; uniform vec2 uJit; uniform float uTan,uAspect,uResY,uNoiseF; uniform int uSteps,uMarchK,uSteep;
 uniform vec2 uDomMin,uDomSize,uFarMin,uFarSize,uCellN; uniform float uDx,uEdge,uMaxH,uNearH,uTide,uSimT,uTime,uChop,uSwH;
 uniform sampler2D tTerr,tTerrF,tLit,tLitF,tRM0,tRM1,tFx,tAdv,tFFT,tCaus,tEnv,tNoise,tLace,tCrown,tRock,tExtra; uniform int uLabel;
 uniform vec3 uSun,uSunE,uSigA,uSigS,uSed,uSandA,uSandB,uSandPatch; uniform int uType;
-uniform vec4 uSwK[8]; uniform float uSwA[8]; uniform int uFlora; uniform vec3 uRockTone; uniform float uMixed,uRockAng,uGranite,uBasalt,uMarsh,uAland,uFish,uSnow,uFarLod,uSlopeK,uFarStep; uniform vec4 uShrubM;
+/* uSedA: the light suspended sediment absorbs, per unit of the solver's sediment (sedA in WATER; zero for
+   all but silty water). Silt and the stain of river water take out blue and some green, which scattering
+   alone can't do: with uSed only, a river plume drew milky white-green, never brown (TECHLOG 90). */
+uniform vec3 uSedA;
+uniform vec4 uSwK[8]; uniform float uSwA[8]; uniform int uFlora; uniform vec3 uRockTone; uniform float uMixed,uRockAng,uGranite,uBasalt,uMarsh,uFlats,uAland,uFish,uSnow,uFarLod,uSlopeK,uFarStep; uniform vec4 uShrubM;
 uniform float uWA,uWB,uFogB,uCloudShade,uCloudT,uDA,uDB,uCardD,uCardS,uStars,uGreenD;
 uniform vec3 uMoonSun; uniform float uMoonLit;
 /* tExtra: the sky with its clouds, drawn for this very picture by the cloud pass (FS_CLOUDS in
@@ -212,7 +216,7 @@ float etaH(vec2 p){
   if(w<1.) a=uTide+swellH(p)*(1.-smoothstep(-3.5,-.2,textureLod(tTerrF,fUV(p),1.).r));
   if(w<=0.) return a;
   vec4 r=textureLod(tRM0,uv,0.);
-  float e=(r.y>.0006||uType==2)?r.x:(w<1.?a:-100.);
+  float e=(r.y>.0006||uType==2||uFlats>.5)?r.x:(w<1.?a:-100.);
   return w>=1.?e:mix(a,e,w);
 }
 float surfH(vec2 p){ return max(terrH(p),etaH(p)); }
@@ -263,12 +267,15 @@ float march(vec3 ro,vec3 rd){
      much steeper than any coast, and with coastal steps rays jumped straight through them, leaving the
      ridges saw-toothed. */
   float slopeK=abs(rd.y)+uSlopeK;
-  int maxN=uType==2?stepsN*uMarchK:stepsN;
+  /* uSteep: rock, and a sand coast that says so (steep in LOCATIONS: the desert dunes, whose slip faces fall
+     at 33 degrees). A low beach has nothing thin to step over, but rays went through the dunes' crests and
+     left a comb of teeth along the skyline (22 December). */
+  int maxN=uSteep>0?stepsN*uMarchK:stepsN;
   float texel=uDomSize.x/float(textureSize(tTerr,0).x), pxA=2.*uTan/uResY;
   for(int i=1;i<=maxN;i++){
     float full=geo?tp*grow:lin;
     float st=full;
-    if(uType==2){
+    if(uSteep>0){
       /* Within 150 m, thin edges of rock must not fall between steps, or they flicker as the drone moves. */
       float fine=max(texel*1.1,tp*pxA*1.5);
       /* Near the surface far away, a step is at least uFarStep of the even step. At 0.22 that is about 5%
@@ -516,6 +523,11 @@ float shrubShadow(vec2 p,vec2 sd,float veg,float wood){
   }
   return s;
 }
+/* Among the Åland islands, beyond the range of drawn trees, the woods are the ground's colour (groundAlb):
+   how much, from the plant cover and the size of a pixel. The litter under the trees gives way to them
+   there, as their crowns hide it (20 December: the rust of fallen needles lay over the far woods, which
+   read as pale bare ground however dark their crowns were made). */
+float alandCrowns(float cover,float fp){ return uAland>.5?smoothstep(.08,.45,cover)*smoothstep(.12,.5,fp):0.; }
 /* The ground at the plants' feet: litter, the low sand mounds beach plants sit on, and the dark seat
    of each stem. It's worked out from the same grids of plant cells the plant cards use (PLANT_GLSL in
    js/shaders/trees.js), so everything here lies under a plant that really stands there. This point's
@@ -606,6 +618,7 @@ void litterField(vec2 p,vec4 m,float fp,out vec4 lf,out vec3 md,out float pf){
   /* Where the woods are dense, the crowns meet and the mat runs on between the trees. */
   sT=mix(sT+smoothstep(.35,.9,covT)*.7,covT*.55+smoothstep(.35,.9,covT)*.4,farT); sP=mix(sP,(uVeg==0?(uFlora==0?1.:0.):min((uVegT.x+uVegT.w*.5)*1.6,1.))*covT*.2,farT); foot*=1.-max(farS,farT);
   lf=vec4(sS,sT,min((sP+sG)/max(sS+sT,1e-4),1.),foot)*landK;
+  lf.y*=1.-alandCrowns(m.b,fp);
   md*=landK; pf*=landK*(1.-farT);
 }
 /* The colour of one fallen leaf, blade or needle from a random t: the plant's own leaves, dried. Broad
@@ -1212,6 +1225,10 @@ void beachDebris(vec3 P,vec3 rd,float fp,bool tropic,inout vec3 alb,inout vec2 s
     float hy=terrH(c)-uTide; vec4 mc=terrS(c);
     if(mc.g>.2||hy<hw+.15) continue;
     if(kind==0&&(hy>hw+2.4||mc.b>.3)) continue;
+    /* Storm waves throw it up within about 70 m of the water: not on flats or dune corridors inland that
+       happen to lie at the same height (20 December: logs lay scattered over the dunes). As driftLogs in
+       js/people.js. */
+    if(min(min(terrH(c+vec2(70.,0.)),terrH(c-vec2(70.,0.))),min(terrH(c+vec2(0.,70.)),terrH(c-vec2(0.,70.))))>uTide) continue;
     if(kind>0&&(mc.b<.015||mc.b>.8)) continue;
     /* Mostly lying along the shore, which runs along z. */
     float a=1.5708+(h3.x-.5)*(kind==0?1.3:4.);
@@ -1340,10 +1357,12 @@ vec3 groundAlb(vec2 p,float y,vec4 m,float fp,out float rough){
     humus=mix(humus,vec3(.31,.264,.217),smoothstep(.63,.77,.58*n4+.42*n3)*.7);
     float turf=smoothstep(.22,.55,.58*n2+.42*n3)*(.62+.38*m.b);
     rough=.83;
-    // Beyond the range of drawn trees the woods are the ground's colour: dark pine crowns, a little
-    // lighter where birch stands among them (16 December: wooded far islands read as pale heath).
-    vec3 crowns=mix(vec3(.038,.052,.026),vec3(.075,.09,.04),smoothstep(.35,.7,.6*n1+.4*n5));
-    vec3 ground=mix(mix(humus,heath,turf),crowns,smoothstep(.15,.6,m.b)*smoothstep(.2,.9,fp));
+    // Beyond the range of drawn trees the woods are the ground's colour: the green-black of pine and
+    // spruce crowns with their shade between them, a little lighter where birch stands among them
+    // (16 December: wooded far islands read as pale heath; 20 December: still too pale, as the crowns
+    // came in only from a metre a pixel and only where the cover was full).
+    vec3 crowns=mix(vec3(.012,.019,.012),vec3(.032,.042,.021),smoothstep(.4,.75,.6*n1+.4*n5));
+    vec3 ground=mix(mix(humus,heath,turf),crowns,alandCrowns(m.b,fp));
     return mix(ground,vec3(.23,.17,.15),m.g);
   }
   if(uMarsh>.5){
@@ -1354,6 +1373,30 @@ vec3 groundAlb(vec2 p,float y,vec4 m,float fp,out float rough){
     float tussock=smoothstep(.32,.71,n2*.55+n5*.45);
     grass=mix(grass,vec3(.29,.265,.122),tussock*.43);
     return mix(mud*(.86+.23*n3),grass*(.73+.52*blades),m.b);
+  }
+  /* Tidal flats (TECHLOG 92): sand on the higher banks, grey-brown mud in the hollows and along the channels
+     (the terrain's a channel), current ripples a hand's width apart, a greenish film of diatoms on the mud,
+     pale drifts of shell. No tide line: the tide moves too fast here to leave one. Wetness and the water
+     left standing are added in surfAt. */
+  if(uFlats>.5){
+    float mud=smoothstep(.15,.95,m.a+.08*(n2-.5));
+    vec3 sand=mix(uSandA,uSandB,clamp(.5*n1+.5*n5,0.,1.))*(.92+.16*n3);
+    vec3 mudC=mix(vec3(.17,.155,.13),vec3(.25,.225,.185),n2)*(.88+.24*n4);
+    vec3 c=mix(sand,mudC,mud);
+    vec2 rdir=normalize(vec2(.94,.34)+.5*vec2(n1-.5,n5-.5));
+    float rf=1.-smoothstep(.04,.25,fp);
+    float rip=.5+.5*sin((dot(p,rdir)+.9*nz(p,2.3,fp,1))*6.2832/.62);
+    c*=mix(.985,1.-.16*smoothstep(.45,1.,rip),rf*(1.-.6*mud));
+    c=mix(c,c*vec3(.84,.93,.70),smoothstep(.45,.75,nz(p,23.,fp,1)+.3*mud-.15)*mud*.55);
+    /* Shell drifts: rare, in thin streaks along the current, faint. (In patches 9 m across over much of the
+       sand they read as camouflage from the air, 23 December.) */
+    float shells=smoothstep(.62,.80,nz(vec2(dot(p,rdir)*.3,dot(p,vec2(-rdir.y,rdir.x))),5.,fp,2))*smoothstep(.70,.85,nz(p,83.,fp,0))*(1.-mud);
+    c=mix(c,vec3(.62,.60,.56),shells*.3);
+    rough=.6;
+    /* The islands' beaches and dunes above high water, and the mainland's meadow. */
+    c=mix(c,uSandB*1.12*(.9+.2*n3),smoothstep(1.,1.6,y));
+    vec3 grass=mix(vec3(.10,.13,.05),vec3(.26,.25,.12),clamp(.55*n1+.45*n3,0.,1.));
+    return mix(c,grass,m.b);
   }
   float rock=m.g,veg=m.b,pa=m.a;
   vec3 c;
@@ -1906,7 +1949,7 @@ vec3 shadeWater(vec3 P,vec3 rd,float t,float fp,float depth,float film,vec4 rm1,
   float dd=bedD/max(-lr.y,.2);
   float sed=fx.a;
   vec3 sigS=uSigS+uSed*sed*1.7;
-  vec3 sigT=uSigA+sigS;
+  vec3 sigT=uSigA+sigS+uSedA*sed;
   vec3 Td=exp(-sigT*dd);
   vec3 Lb=vec3(0.);
   float reach=exp(-sigT.g*(s+dd));
@@ -2150,6 +2193,10 @@ Surf surfAt(vec3 rd,float t,float pa){
   float eta=etaH(P.xz);
   float dp=max(eta-T,0.);
   float film=w>=1.?rm0.y:mix(dp,rm0.y,w);
+  /* On the flats the water's edge is where its level (smooth across the waterline, FS_SIMRM) meets the ground
+     the solver itself stands on: the height map one step coarser, as the solver's cells (FS_SIMINIT). Against
+     the finer ground the few centimetres between them decided, cell by cell, where a film showed. */
+  if(uFlats>.5){ if(w>0.) dp=max(eta-mix(T,textureLod(tTerr,uv,1.).r,w),0.); film=dp; }
   if(w<1.){
     /* Beyond the solved region, keep a plausible surf line along the far shore. */
     float sN=textureLod(tNoise,P.xz/310.,0.).r;
@@ -2159,7 +2206,10 @@ Surf surfAt(vec3 rd,float t,float pa){
     ff=mix(ff,fx.r,wf); fx.r=ff; fx.g=mix(zone*.35*wv,fx.g,wf);
     float wetF=1.-smoothstep(.1,1.1,T-eta);
     fx.b=mix(wetF,fx.b,w);
-    fx.a=mix(smoothstep(uSwH*4.+1.,.2,dp)*.42*step(.01,dp),fx.a,w);
+    /* Silty water (uSedA) at and beyond the landward edge of the solved region is the river coming in: as
+       silty as it enters (riverShare in js/shaders/sim.js), not the clear shallows of a far shore. */
+    float farSed=dot(uSedA,uSedA)>0.&&P.x<uDomMin.x+.5*uDomSize.x?step(.01,dp):smoothstep(uSwH*4.+1.,.2,dp)*.42*step(.01,dp);
+    fx.a=mix(farSed,fx.a,w);
     rm1.xy*=w;
   } else if(wf<1.){
     float dp2=dp; float sN=textureLod(tNoise,P.xz/310.,0.).r;
@@ -2178,6 +2228,13 @@ Surf surfAt(vec3 rd,float t,float pa){
     film=mix(film,min(film,dp+.02),rockHere);
   }
   wa*=1.-smoothstep(2.6,3.8,T-uTide);
+  /* Tidal flats: the sand and mud the tide reaches stay wet through low water (the higher sand banks a
+     little less). The water left standing in the runnels is drawn with the ground (the flats' puddles,
+     FS_VIEW_C). */
+  if(uFlats>.5&&T<1.3){
+    float mud=terrS(P.xz).a;
+    fx.b=max(fx.b,(1.-smoothstep(.8,1.3,T))*(1.-.3*smoothstep(.35,.9,T-uTide)*(1.-mud)));
+  }
   s.uv=uv; s.w=w; s.wf=wf; s.T=T; s.eta=eta; s.dp=dp; s.film=film; s.wa=wa; s.rm0=rm0; s.rm1=rm1; s.fx=fx; s.adv=adv;
   return s;
 }
@@ -2185,7 +2242,11 @@ Surf surfAt(vec3 rd,float t,float pa){
    gSlope. */
 vec3 groundBase(vec3 P,float fp,float w,out vec4 m){
   m=terrS(P.xz);
-  vec3 N=terrN(P.xz,mix(26.,max(m.g>.3?uDx*.75:.3,min(fp*1.5,14.)),w));
+  /* Off the simulated stretch, the slope is taken over 1.6 texels of the far map (26 m at the usual 16.6 m;
+     half that on a coast with a finer far map, farRes), so a finer map shows finer ground (20 December:
+     the dunes' crests were smeared over 26 m whatever the map held). */
+  float eF=1.6*uFarSize.x/float(textureSize(tTerrF,0).x);
+  vec3 N=terrN(P.xz,mix(eF,max(m.g>.3?uDx*.75:.3,min(fp*1.5,14.)),w));
   /* Soil holds on steeper ground among the Åland islands, where the bake has already chosen it (16 December). */
   if(uType==2){ float bare=uAland>.5?smoothstep(.4,.62,N.y):smoothstep(.62,.84,N.y); m.g=max(m.g,(1.-bare)*step(4.,P.y)*(1.-m.a*uMixed)); m.b*=bare; }
   gSlope=clamp(length(N.xz)/max(N.y,.05),.004,.5);
@@ -2321,14 +2382,17 @@ void main(){
   vec4 m; vec3 N=groundBase(P,fp,s.w,m);
   /* Driftwood, fronds and coconuts at the back of the beach (beachDebris). */
   vec2 debSl=vec2(0.); float debCov=0.,debSh=0.,debK=0.,debT=0.; vec3 debN=vec3(0,1,0);
-  if(uMarsh<.5&&sandness>.3&&m.g<.2) beachDebris(P,rd,fp,uType==0||uFlora==0,alb,debSl,debCov,debSh,debN,debK,debT);
+  if(uMarsh+uFlats<.5&&sandness>.3&&m.g<.2) beachDebris(P,rd,fp,uType==0||uFlora==0,alb,debSl,debCov,debSh,debN,debK,debT);
   /* A log stands in front of the ground point: what is drawn later is hidden behind it. */
   gl_FragDepth=viewDepth(debK>.5?t-debT:t,rd);
   /* Wind ripples only on dry sand: the swash and the wet belt are smoothed by the water. */
   float dryR=smoothstep(.25,1.,T-uTide)*(1.-smoothstep(.04,.3,fx.b))*(1.-debCov);
   vec3 rp=ripple(P.xz,fp,.55*sandness*dryR);
   vec2 rip=rp.xy+litSl+debSl;
-  rip+=(nzSlope(P.xz,29.,fp,.035)+nzSlope(P.xz,7.3,fp,.022))*sandness;
+  /* Sand near its steepest slides, and lies smooth: on a dune's slip face, lit at a graze, these gentle
+     bumps came out as a dark speckle like scrub (22 December). */
+  float slid=1.-.92*smoothstep(.3,.52,length(N.xz)/max(N.y,.05));
+  rip+=(nzSlope(P.xz,29.,fp,.035)+nzSlope(P.xz,7.3,fp,.022))*sandness*slid;
   rip+=(nzSlope(P.xz,71.,fp,.30)+nzSlope(P.xz,17.,fp,.34))*m.b*smoothstep(.6,2.4,fp);
   vec3 Nd=normalize(N+vec3(-rip.x,0.,-rip.y));
   if(debK>0.) Nd=normalize(mix(Nd,debN,debK));
@@ -2464,10 +2528,21 @@ void main(){
       pool=smoothstep(.64,.68,pn+.5*smoothstep(.02,.25,av-y)-.25)*smoothstep(.0,.08,av-y)*hk*smoothstep(.3,.6,m.g)*seaNear(P.xz,w);
     }
   }
+  /* The flats' puddles: water a few millimetres deep left where the ground itself dips a few centimetres
+     (the rills and runnels), once the tide has gone, not in the creek beds. Drawn as the rock pools are,
+     a flat mirror over the wet sand, mirroring the sky as the wet sand does, with a soft edge: drawn as water
+     they were pale, flat, hard-edged shapes, like peeling paint, and with a sharper mirror than the sand's
+     they glittered as white flecks across the far flats (23 December). */
+  if(uFlats>.5&&w>0.&&T<.95&&T>uTide){
+    float av=.25*(terrH(P.xz+vec2(5.,0.))+terrH(P.xz-vec2(5.,0.))+terrH(P.xz+vec2(0.,5.))+terrH(P.xz-vec2(0.,5.)));
+    float dip=av-T+.012*(nz(P.xz,7.,fp,1)-.5);
+    pool=max(pool,smoothstep(.012,.07,dip)*(1.-smoothstep(.12,.25,dip))*smoothstep(.0,.12,T-uTide)*(1.-smoothstep(.75,.95,T))*.75);
+  }
   float wet=clamp(max(max(max(fx.b,wetBelt*.72),max(wetRock*.85,pool)),max(fWet*.7,fCov*(1.-fWhite))),0.,1.);
   float wetS=wet*wet;
   vec3 al=alb*mix(1.,mix(.50,.55,m.g),wetS);
-  al=mix(al,al*.6+vec3(.004,.008,.009),pool);
+  /* (On the flats the sand under a few millimetres of water is hardly darker than the wet sand round it.) */
+  al=mix(al,uFlats>.5?al*.85:al*.6+vec3(.004,.008,.009),pool);
   /* Debris at the top of the swash line. */
   /* It's a fine line, so it fades out with distance: seen from the air, a thin dark line along the
      highest run-up read as a crack in the sand. */
@@ -2506,7 +2581,7 @@ void main(){
   vec3 Rg=reflect(rd,Ng); Rg.y=abs(Rg.y)+.01;
   float shelfSheen=wetRock*(.25+.55*fx.b)*smoothstep(.53,.94,N.y);
   float gloss=max(wetS*(sandness*.9+.5*m.g)*smoothstep(.72,1.,wet)+.32*shelfSheen,pool*1.4);
-  Lg+=env(normalize(Rg),3.2)*Fg*gloss*lit.y*(1.4);
+  Lg+=env(normalize(Rg),3.2-1.8*uFlats*wetS)*Fg*gloss*lit.y*(1.4);
   vec3 Hg=normalize(uSun-rd);
   float nh=max(dot(Ng,Hg),0.);
   Lg+=uSunE*.055*gloss*mix(pow(nh,240.),.06*pow(nh,30.),1.-uSunVis)*lit.x*cs;

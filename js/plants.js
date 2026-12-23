@@ -233,25 +233,30 @@ function makeMultiStem(seed,H,R,bright,hue,lf={size:.16,aspect:.46,n:1}){
   }
   return B.finish();
 }
-function makeConifer(seed,H,R0,bright,hue){
+/* o (vegetation presets): ragged (0 to 1: whorls of uneven length, some branches missing, as a spruce on
+   thin soil and in wind; 0 as it was), droop (0 to 1: branches hang down and turn up at the tips, as a
+   Norway spruce's), lean (the stem's lean downwind, +x). */
+function makeConifer(seed,H,R0,bright,hue,o={}){
   const r=prng(seed),B=new PlantBuilder();
-  const lean=[(r()-.5)*.05,1,(r()-.5)*.05];
+  const rg=o.ragged??0, dr=o.droop??0;
+  const lean=[(r()-.5)*.05+(o.lean??0),1,(r()-.5)*.05];
   const top=v3.mul(lean,H);
   { const pts=[],rad=[]; for(let i=0;i<=8;i++){ const t=i/8; pts.push(v3.add(v3.mul(lean,t*H),[0,-.4*(1-t),0])); rad.push(H*(.002+.015*(1-t))*(1+.5*Math.pow(1-t,5))); } B.stem(pts,rad,.32); }
   const whorls=Math.round(H*1.9);
   for(let w=0;w<whorls;w++){
     const f=w/(whorls-1),y=H*(.2+.8*f);
-    const len=R0*Math.pow(1-f,.82)*(.8+.45*r())+.25;
+    const len=(R0*Math.pow(1-f,.82)*(.8+.45*r())+.25)*(1-rg*.45*r());
     const n=4+Math.floor(r()*2);
     for(let i=0;i<n;i++){
       const a=r()*6.28318;
-      const dir=v3.norm([Math.cos(a),-.14-.34*(1-f)+.22*f,Math.sin(a)]);
+      if(rg>0&&f>.12&&r()<rg*.3) continue;
+      const dir=v3.norm([Math.cos(a),-.14-.34*(1-f)+.22*f-dr*.35*(1-f),Math.sin(a)]);
       const p0=v3.add(v3.mul(lean,y),[0,0,0]);
       const p1=v3.add(p0,v3.mul(dir,len));
       B.stem([p0,v3.mul(v3.add(p0,p1),.5),p1],[.05*(1-f)+.02,.03*(1-f)+.015,.012],.3);
       const m=Math.max(2,Math.round(len*1.5));
       for(let k=1;k<=m;k++){ const t=k/m,c=v3.add(p0,v3.mul(dir,len*t)); const s=(.28+.4*(1-t*.5))*(.65+.7*(1-f));
-        B.clump([c[0],c[1]-.1*t,c[2]],s,s*.72,Math.round(22+20*r()),.135,.34,bright,hue,r); }
+        B.clump([c[0],c[1]-.1*t+dr*.5*len*(t*t-.6*t),c[2]],s,s*.72,Math.round(22+20*r()),.135,.34,bright,hue,r); }
     }
   }
   return B.finish();
@@ -280,6 +285,60 @@ function makePine(seed,H,R0,bright,hue,o={}){
     }
   }
   B.clump(v3.add(top,[0,.3,0]),R0*.42,R0*.26*fl/.66,190,ns,na,bright+.03,hue,r);
+  return B.finish();
+}
+/* Scots pine of the Baltic skerries. makePine's flat clumps on a few long limbs read as umbrellas on bare
+   stems (review of 20 December), so here the crown is built as a real one is: limbs in uneven tiers up the
+   upper trunk, a tier missing here and there so the sky shows through, each limb carrying separate pads
+   of needles along its outer half. o: lo (where the crown starts, as a share of the height), narrow (0: the
+   flat-topped crown of an old pine, broadest high up; 1: the narrow, pointed crown of a younger one), lean
+   (the trunk's bend downwind, +x), wind (0 to 1: limbs short to windward and long to leeward, the crown
+   streamed like a flag), broken (the share of the height where the top snapped off, leaving a dead spike
+   and two limbs turned up as new leaders; 0: whole), snags (dead stubs below the crown), needle, aspect. */
+function makeScotsPine(seed,H,R,bright,hue,o={}){
+  const r=prng(seed),B=new PlantBuilder();
+  const lo=o.lo??.55, nar=o.narrow??.5, lean=o.lean??.05, wind=o.wind??0, brk=o.broken??0;
+  const ns=o.needle??.11, na=o.aspect??.25;
+  const Ht=H*(brk>0?brk:.94), ph=r()*6.28;
+  const trunk=t=>[lean*H*t*t+.018*H*Math.sin(t*5.2+ph)*t,Ht*t-.4,.014*H*Math.sin(t*4.1+ph*1.7)*t];
+  { const pts=[],rad=[]; for(let i=0;i<=10;i++){ const t=i/10; pts.push(trunk(t)); rad.push(H*.017*(1-t*.62)*(1+.6*Math.pow(1-t,5))); } B.stem(pts,rad,.34); }
+  /* Dead stubs low on the trunk, where the lower limbs were shaded out. */
+  for(let i=0;i<(o.snags??0);i++){
+    const f=.2+(lo-.22)*r(),a=r()*6.28318;
+    B.limb(trunk(f),v3.norm([Math.cos(a),-.1+.3*r(),Math.sin(a)]),.4+.9*r(),.045*H/10,.015,.27,r,.1,2);
+  }
+  const pad=(c,s)=>B.clump(c,s,s*(.55+.12*r()),Math.round((55+40*r())*s*s*2.2),ns,na,bright+(r()-.5)*.08,hue,r);
+  /* The limbs, in tiers from the crown's base up. Reach: an old crown is broadest two-thirds of the way
+     up and flat on top; a young one tapers from its base to a point. */
+  const tiers=7+Math.floor(r()*3);
+  for(let k=0;k<tiers;k++){
+    if(k>0&&k<tiers-1&&r()<.2) continue;
+    const u=(k+.3+.5*r())/tiers, f=lo+(1-lo)*u*(brk>0?.96:1), p=trunk(Math.min(f,1));
+    const env=(1-nar)*(.45+.55*Math.sin(Math.PI*Math.min(1,u*1.25)))+nar*Math.pow(1-u*.88,.9);
+    const nl=2+Math.floor(r()*2.2);
+    for(let i=0;i<nl;i++){
+      const a=r()*6.28318, ca=Math.cos(a);
+      const reach=R*env*(.6+.55*r())*(1-.55*wind*Math.max(0,-ca)+.35*wind*Math.max(0,ca));
+      if(reach<.35) continue;
+      const dir=v3.norm([ca+.5*wind,.12+.35*r()+.25*u,Math.sin(a)]);
+      const L=B.limb(p,dir,reach,.075*H/10,.022,.32,r,.22,4);
+      const m=2+Math.floor(r()*2.4);
+      for(let j=0;j<m;j++){
+        const t=.35+.65*(j+.5*r())/m, c=v3.add(p,v3.mul(v3.sub(L.q,p),t));
+        pad(v3.add(c,[(r()-.5)*.6,.25+.3*r(),(r()-.5)*.6]),(.6+.5*r())*(.55+.3*reach));
+      }
+    }
+  }
+  const top=trunk(1);
+  if(brk>0){
+    /* The snapped top: a short dead spike, and two limbs below it turned up to take the lead. */
+    B.limb(top,v3.norm([.1,1,.05]),.9+.8*r(),.05*H/10,.015,.26,r,.15,2);
+    for(let i=0;i<2;i++){
+      const a=r()*6.28318, p=trunk(.9-.08*i);
+      const L=B.limb(p,v3.norm([Math.cos(a)*.7+.4*wind,.9,Math.sin(a)*.7]),R*.45*(.8+.4*r()),.05*H/10,.02,.32,r,.18,4);
+      pad(v3.add(L.q,[0,.2,0]),.9+.4*r()); pad(v3.add(L.q,[(r()-.5)*.8,-.3,(r()-.5)*.8]),.7+.3*r());
+    }
+  } else pad(v3.add(top,[.2*wind,.2,0]),(.5+.6*nar)*(.8+.3*r()));
   return B.finish();
 }
 function makePalm(seed,H,bright,hue){
@@ -599,11 +658,11 @@ function makeFern(seed,R0,bright,hue){
   }
   return B.finish();
 }
-return {makeBroadleaf,makeOvalTree,makeMultiStem,makeConifer,makePine,makePalm,makeShrub,makeGrass,makeFanPalm,makeMat,makeCypress,makeCasuarina,
+return {makeBroadleaf,makeOvalTree,makeMultiStem,makeConifer,makePine,makeScotsPine,makePalm,makeShrub,makeGrass,makeFanPalm,makeMat,makeCypress,makeCasuarina,
   makePandanus,makeNothing,makeFern,PlantBuilder,LEAF0,prng,v3};
 }
 /* A new kind of plant: add its builder to the list above and here, or presets can't use it. */
-const {makeBroadleaf,makeOvalTree,makeMultiStem,makeConifer,makePine,makePalm,makeShrub,makeGrass,makeFanPalm,makeMat,makeCypress,makeCasuarina,
+const {makeBroadleaf,makeOvalTree,makeMultiStem,makeConifer,makePine,makeScotsPine,makePalm,makeShrub,makeGrass,makeFanPalm,makeMat,makeCypress,makeCasuarina,
   makePandanus,makeNothing,makeFern,PlantBuilder,LEAF0}=plantLib();
 /* ---- In the live window the models are made off the main thread ----
    Making a preset's eleven models takes 150 to 400 ms of processor time (up to 110 ms for one tree), which

@@ -6,8 +6,9 @@
    FS_BRK runs over the water grid after each step and marks the shoulder of every breaking front: the
    cell where the surface changes from gentle behind to steep ahead, in water shallow enough to break.
    It stores the drop (the wave's height there), the direction the front faces, how long it has been
-   breaking (the trail of white water behind it says so), and whether it plunges (a steep bed ahead, as
-   on reef and rock, or a near-vertical face) or spills (a gently sloping beach).
+   breaking and whether it plunges or spills. Those two come from the front's own memory (FS_FOAM in
+   js/shaders/sim.js; until December 2026 they were guessed from the white water behind it, and nearly
+   every front counted as long broken).
 
    VS_LIP / FS_LIP draw one short ribbon per marked cell, in the vertical plane across the front: a
    curl from just behind the crest, over it and down to the foot of the face. Each ribbon meets the next
@@ -17,7 +18,7 @@
    white water tumbling down the front of the wave. js/shaders/spray.js throws spray up where it lands.
    TECHLOG.md section 43 has the story. */
 const FS_BRK=HEAD+`
-out vec4 o; uniform sampler2D tRM0,tS,tFx; uniform ivec2 uCells; uniform float uDx,uBreakD;
+out vec4 o; uniform sampler2D tRM0,tS,tFx,tMem; uniform ivec2 uCells; uniform float uDx,uBreakD;
 float E(vec2 c){ return textureLod(tRM0,(c+.5)/vec2(uCells),0.).x; }
 vec4 St(vec2 c){ return texelFetch(tS,clamp(ivec2(floor(c+.5)),ivec2(0),uCells-1),0); }
 void main(){
@@ -34,35 +35,36 @@ void main(){
   /* The crest moves the way it faces; water running back down over a step is not a breaking wave. */
   vec4 W=St(p-vec2(1.,0.)),Sv=St(p-vec2(0.,1.));
   if(dot(vec2(.5*(C.y+W.y),.5*(C.z+Sv.z)),d)<-.2) return;
+  /* What the front remembers (FS_FOAM in js/shaders/sim.js): from the cells of the front just ahead, whichever
+     knows most. A front that has broken is a breaker down to a gentler slope than one that hasn't. */
+  vec4 M=texelFetch(tMem,ivec2(p),0);
+  for(int k=1;k<=2;k++){ vec4 m=texelFetch(tMem,clamp(ivec2(round(p+d*float(k))),ivec2(0),uCells-1),0); if(m.r>M.r) M=m; }
+  float br=smoothstep(.15,.7,M.r), th=mix(.25,.20,br);
   float eb=E(p-d),e0=E(p),a1=E(p+d),a2=E(p+2.*d),a3=E(p+3.*d),a4=E(p+4.*d),a5=E(p+5.*d);
   /* The shoulder of the front: gentle behind, steep ahead. Behind a spilling front the surface often
      keeps rising to a crest well back, so the highest point is no guide; the change of slope is, and
      each front has one. */
   float sBk=(eb-e0)/uDx, sF=(e0-a1)/uDx;
-  if(!(sBk<.25&&sF>=.25)) return;
+  if(!(sBk<th&&sF>=th)) return;
   float H=e0-min(min(min(a1,a2),min(a3,a4)),a5);
   float sA=max(max(max(e0-a1,a1-a2),a2-a3),a3-a4)/uDx;
-  if(H<.12||sA<.3||e0-a3<.55*H) return;
+  if(H<.12||sA<mix(.3,.26,br)||e0-a3<mix(.55,.48,br)*H) return;
   /* A front running into dry rock throws spray (js/shaders/spray.js), not a lip. */
   for(int k=1;k<=3;k++){ if(St(p+d*float(k)).x<.02) return; }
-  /* Breaking: a steep front in water shallow enough for its height, or any very steep one. */
-  float I=smoothstep(.28,.62,sA)*max(1.-smoothstep(uBreakD*.9,uBreakD*1.6,C.x),smoothstep(.75,1.25,sA));
-  if(I<.03) return;
-  /* Where along the cell the shoulder really is: where the slope passes 0.25, between the half cell
+  /* Where along the cell the shoulder really is: where the slope passes that threshold, between the half cell
      behind and the half cell ahead. */
-  float off=clamp((.25-sBk)/max(sF-sBk,1e-4),0.,1.)-.5;
-  /* How long it has been breaking: a crest that has only just started has no trail of white water
-     behind it yet. */
-  float bub=max(textureLod(tFx,(p-3.*d+.5)/vec2(uCells),0.).g,textureLod(tFx,(p-5.*d+.5)/vec2(uCells),0.).g);
-  float stage=smoothstep(.06,.34,bub);
-  float bslope=(St(p+3.*d).w-C.w)/(3.*uDx);
-  float plunge=max(smoothstep(.05,.18,bslope),smoothstep(1.,1.8,sA)*.7);
-  /* A spilling front breaks when the simulation says so: fresh white water at its crest. Without it a
-     steep but unbroken front drew a thin white line. A plunging lip is thrown before there's any, but
-     only once the face stands nearly upright. */
-  float fresh=max(textureLod(tFx,(p+.5)/vec2(uCells),0.).g,textureLod(tFx,(p+d+.5)/vec2(uCells),0.).g);
-  I*=max(smoothstep(.02,.14,fresh),smoothstep(.3,.7,plunge)*smoothstep(.7,1.1,sA));
-  if(I<.03) return;
+  float off=clamp((th-sBk)/max(sF-sBk,1e-4),0.,1.)-.5;
+  /* The lip of a plunging wave falls in about half a second (research/breaking-waves.md); from then on, and from
+     the start in a spilling one, the front carries a roller. */
+  float plunge=max(M.b,smoothstep(1.,1.8,sA)*.7), stage=smoothstep(.45,1.1,M.g);
+  /* On a front that has become gentle most of a roller would lie under the water and only a thin smooth strip
+     would show: there the foam on the water does the work alone. */
+  float I=br*mix(.4,1.,smoothstep(.26,.5,sA));
+  /* Not before the water at its crest is white, unless it plunges: on clear water the first caps showed as a
+     row of white dashes. */
+  float fresh=max(textureLod(tFx,(p+.5)/vec2(uCells),0.).r,textureLod(tFx,(p+d+.5)/vec2(uCells),0.).r);
+  I*=max(smoothstep(.12,.45,fresh),smoothstep(.4,.8,plunge)*smoothstep(.45,.8,sA));
+  if(I<.03||H*I<.16) return;
   o=vec4(H*I,atan(d.y,d.x),floor(stage*63.+.5)+clamp(plunge,0.,.99),off);
 }`;
 /* Most cells of the strip aren't marked, and drawing a piece for every cell cost far too much. So first
@@ -189,7 +191,7 @@ void main(){
   pos+=N*lump*amp;
   N=normalize(N-t3*dls*amp-T*dla*amp);
   /* Drawn only within uFar of the camera: faded out before that, so there's no edge. */
-  cap*=1.-smoothstep(uFar*.6,uFar*.95,length(pos.xz-uRo.xz));
+  cap*=(1.-smoothstep(uFar*.6,uFar*.95,length(pos.xz-uRo.xz)))*smoothstep(.06,.22,hs);
   vP=pos; vN=N; vT=T; vV=v; vS=s; vA=a; vHs=hs; vStage=stage; vK=k; vCap=cap; vLump=lump;
   vec2 luv=(pos.xz-uDomMin)/uDomSize;
   vLit=textureLod(tLit,luv,0.).rg;
